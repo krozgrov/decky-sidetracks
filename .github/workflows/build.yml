@@ -130,6 +130,26 @@ jobs:
           python tools/embed_developer_token.py pkg/decky-sidetracks/dist/index.js
           rm decky-sidetracks.zip
           (cd pkg && zip -qr ../decky-sidetracks.zip decky-sidetracks)
+      # The release must point at the commit this job built. GitHub ignores target_commitish
+      # when the tag already exists, and anyone with push access could create one after
+      # release-check looked. So create the tag here, at this commit, and publish only if it
+      # resolves to it. A tag already at this commit (a rerun) is fine; the ruleset stops it
+      # moving afterwards.
+      - name: Tag this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-check.outputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null ||
+            echo "Tag $TAG already exists; checking where it points."
+          if ! tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha); then
+            echo "::error::Couldn't create or find tag $TAG. Not releasing."
+            exit 1
+          fi
+          if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG points at $tagged, not $GITHUB_SHA. Not releasing."
+            exit 1
+          fi
       # Uploads the zip to a draft, then publishes it, so this works with immutable releases
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
