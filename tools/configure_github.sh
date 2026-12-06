@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Applies SideTracks' own GitHub repository settings: wiki and projects off, Pages,
-# the "release" environment and the main-branch ruleset with required checks.
+# the "release" and "github-pages" environments, the main-branch and release-tag rulesets
+# and immutable releases.
 #
 # The shared baseline (merge rules, security features, Actions permissions) lives in the
 # private krozgrov/github-baseline repo. Run it first, then this script, on your own
@@ -20,15 +21,50 @@ api -X PATCH "repos/$REPO" -F has_wiki=false -F has_projects=false
 step "Pages: publish from GitHub Actions (phone sign-in page)"
 api -X POST "repos/$REPO/pages" -f build_type=workflow 2>/dev/null || api -X PUT "repos/$REPO/pages" -f build_type=workflow
 
-step "Environment \"release\": only main and v* tags may use it (holds the MusicKit key)"
-api -X PUT "repos/$REPO/environments/release" --input - <<'JSON'
-{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+# Only the given branch may deploy. No required reviewers: with a single maintainer, an approval
+# guards nothing that merging to main doesn't (the owner's own token could approve it too).
+protect_env() { # name, branch
+  api -X PUT "repos/$REPO/environments/$1" --input - <<'JSON'
+{"reviewers": [], "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
-for pattern in main 'v*'; do
-  type=branch; [[ "$pattern" == v* ]] && type=tag
-  gh api "repos/$REPO/environments/release/deployment-branch-policies" --jq ".branch_policies[] | select(.name==\"$pattern\") | .id" | grep -q . ||
-    api -X POST "repos/$REPO/environments/release/deployment-branch-policies" -f name="$pattern" -f type="$type"
-done
+  local policies
+  policies=$(gh api "repos/$REPO/environments/$1/deployment-branch-policies" --jq '.branch_policies[] | "\(.id) \(.name)"')
+  while read -r id name; do
+    if [[ -n "$id" && "$name" != "$2" ]]; then
+      api -X DELETE "repos/$REPO/environments/$1/deployment-branch-policies/$id"
+    fi
+  done <<<"$policies"
+  grep -q " $2$" <<<"$policies" ||
+    api -X POST "repos/$REPO/environments/$1/deployment-branch-policies" -f name="$2" -f type=branch
+}
+
+step "Environment \"release\": only main (holds the MusicKit key)"
+protect_env release main
+
+step "Environment \"github-pages\": only main (serves the sign-in page)"
+protect_env github-pages main
+
+step "Ruleset \"Protect release tags\": v* tags can't be moved or deleted"
+# Creation stays open: only organization repos can let the GitHub Actions app bypass a rule,
+# and the release job's token creates the tag. A tag pushed by hand starts nothing, and the
+# release job refuses one that doesn't point at the commit it is releasing.
+TAG_RULESET=$(cat <<'JSON'
+{
+  "name": "Protect release tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+  "bypass_actors": [],
+  "rules": [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}]
+}
+JSON
+)
+id=$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name=="Protect release tags") | .id')
+if [[ -n "$id" ]]; then api -X PUT "repos/$REPO/rulesets/$id" --input - <<<"$TAG_RULESET"
+else api -X POST "repos/$REPO/rulesets" --input - <<<"$TAG_RULESET"; fi
+
+step "Immutable releases: a published zip can't be replaced"
+api -X PUT "repos/$REPO/immutable-releases"
 
 step "Ruleset \"Protect main\": pull requests only, required checks, no force-push or deletion, linear history"
 RULESET=$(cat <<'JSON'

@@ -24,10 +24,12 @@ needs two things:
    - In the Apple Developer portal, register a **Media ID** with **MusicKit**, then create a key
      under **Keys** with **Media Services** linked to it. Download the `.p8` file (once only) and
      keep it in a password manager.
-   - Create an environment named `release` (Settings → Environments), limit its deployment
-     branches and tags to `main` and `v*`, and add three environment secrets:
-     `MUSICKIT_KEY_P8` (the whole `.p8` file), `MUSICKIT_KEY_ID`, `MUSICKIT_TEAM_ID`. Only the
-     Build workflow's release job uses that environment, so pull requests can't read the key.
+   - Run `bash tools/configure_github.sh`. It creates an environment named `release` that only
+     `main` may use, a ruleset that stops `v*` tags being moved or deleted, and turns on
+     immutable releases. Then add three secrets to that environment (Settings → Environments →
+     release): `MUSICKIT_KEY_P8` (the whole `.p8` file), `MUSICKIT_KEY_ID`, `MUSICKIT_TEAM_ID`.
+     Only the Build workflow's release job uses that environment, and only on `main` when there
+     is a new version to publish, so pull requests and tags can't read the key.
    - Each token lasts 180 days. The **Apple Music token check** workflow fails, and GitHub emails
      you, when the latest release is 150 days old: publish a new release before then.
    - Without the secrets, builds work but Apple Music sign-in is unavailable. For local testing,
