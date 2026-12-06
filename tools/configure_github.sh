@@ -21,13 +21,11 @@ api -X PATCH "repos/$REPO" -F has_wiki=false -F has_projects=false
 step "Pages: publish from GitHub Actions (phone sign-in page)"
 api -X POST "repos/$REPO/pages" -f build_type=workflow 2>/dev/null || api -X PUT "repos/$REPO/pages" -f build_type=workflow
 
-OWNER_ID=$(gh api "users/${REPO%%/*}" --jq .id)
-
-# Deploying either environment waits for the owner's approval in the Actions run.
+# Only the given branch may deploy. No required reviewers: with a single maintainer, an approval
+# guards nothing that merging to main doesn't (the owner's own token could approve it too).
 protect_env() { # name, branch
-  api -X PUT "repos/$REPO/environments/$1" --input - <<JSON
-{"prevent_self_review": false, "reviewers": [{"type": "User", "id": $OWNER_ID}],
- "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+  api -X PUT "repos/$REPO/environments/$1" --input - <<'JSON'
+{"reviewers": [], "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
   local policies
   policies=$(gh api "repos/$REPO/environments/$1/deployment-branch-policies" --jq '.branch_policies[] | "\(.id) \(.name)"')
@@ -40,10 +38,10 @@ JSON
     api -X POST "repos/$REPO/environments/$1/deployment-branch-policies" -f name="$2" -f type=branch
 }
 
-step "Environment \"release\": only main, after the owner approves (holds the MusicKit key)"
+step "Environment \"release\": only main (holds the MusicKit key)"
 protect_env release main
 
-step "Environment \"github-pages\": only main, after the owner approves (serves the sign-in page)"
+step "Environment \"github-pages\": only main (serves the sign-in page)"
 protect_env github-pages main
 
 step "Ruleset \"Protect release tags\": v* tags can't be moved or deleted"

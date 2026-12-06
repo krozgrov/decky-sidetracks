@@ -101,7 +101,7 @@ jobs:
 
   release:
     # Only this job can read the MusicKit key: it lives in the "release" environment,
-    # which only main may use and which waits for the owner's approval.
+    # which only main may use, and the job runs only when there is a release to publish.
     # The token is made fresh and built into the zip.
     needs: [build, release-check]
     if: needs.release-check.outputs.publish == 'true'
