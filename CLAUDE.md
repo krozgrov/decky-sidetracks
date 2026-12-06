@@ -12,7 +12,9 @@ Commit messages and PR titles follow [Conventional Commits](https://www.conventi
 Dependabot uses `chore(deps)` and `chore(actions)`.
 
 ## Releases
-Bump `version` in package.json in a PR (e.g. `chore: release v0.2.0`) and merge it. The Build
+Bump `version` in package.json in a PR (e.g. `chore: release v0.2.0`) and merge it. In that PR, add the
+release's notes to the top of `CHANGELOG.md` and to **What's new** in README.md, which keeps only
+the latest two releases (drop the oldest there; CHANGELOG.md keeps every release). The Build
 workflow on `main` sees a version with no release yet, creates tag `vX.Y.Z` and publishes a
 GitHub Release with `decky-sidetracks.zip`. Releases are immutable. Releases only come from `main`: pushing a tag
 starts nothing, a ruleset stops `v*` tags being moved or deleted, and the release job creates
