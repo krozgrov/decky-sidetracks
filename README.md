@@ -20,6 +20,13 @@ If you find SideTracks useful, consider supporting development:
 
 ---
 
+## v0.5.5 – Charts load again
+
+- **Fixed**: Top Songs and the podcast charts failed to load ("HTTP 502") because Apple moved its
+  chart service to a new address. SideTracks now uses the new address.
+
+---
+
 ## v0.5.4 – More hardening
 
 - **Changed**: Podcast artwork whose address leads into your home network isn't loaded, the same
