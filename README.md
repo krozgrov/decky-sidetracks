@@ -22,20 +22,15 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.5.6 – Changelog
+
+- **Changed**: Notes for every release are now in the [changelog](CHANGELOG.md); this page shows
+  the latest two. The plugin itself is unchanged from v0.5.5.
+
 ### v0.5.5 – Charts load again
 
 - **Fixed**: Top Songs and the podcast charts failed to load ("HTTP 502") because Apple moved its
   chart service to a new address. SideTracks now uses the new address.
-
-### v0.5.4 – More hardening
-
-- **Changed**: Podcast artwork whose address leads into your home network isn't loaded, the same
-  check feeds and episodes already get.
-- **Changed**: Settings and Widevine files are always written as new files, so a link left in
-  their place can't redirect them, and settings copies left by older versions of the plugin are
-  made readable only by your user account.
-- **Changed**: After you sign in on your phone, it says **Sent to your Deck**; the Deck confirms
-  when it's signed in.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
