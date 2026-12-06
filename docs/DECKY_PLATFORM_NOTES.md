@@ -53,6 +53,35 @@ Only names defined in `decky_loader/plugin/imports/decky.py` exist, for example
 no Python in the plugin. Headers are passed as a plain object. This plugin uses it for
 every Apple request (`src/lib/apple.ts`).
 
+Decky 3.3.1 streams the response body to the UI, and an `AbortSignal` in `init` reaches the
+underlying `fetch`. So `apple.ts` reads bodies in chunks with a byte cap (20 MB for feeds,
+counted after decompression) and puts the whole download, not just the headers, under one
+20-second deadline. Cancelling the reader or aborting stops the transfer.
+
+### 4a. Addresses from podcast feeds
+
+Anyone can write a podcast feed, and both Decky's proxy and Steam's browser fetch from the Deck
+itself, so a hostile feed could aim them at the user's router or other home services.
+`src/lib/urlPolicy.ts` applies one policy to feed addresses, episode audio and artwork:
+
+- `allowedUrl` refuses non-HTTP(S) schemes, user names or passwords in the address, and
+  hosts written as a local destination: private, loopback, link-local, CGNAT, multicast
+  and reserved IPv4 ranges, IPv6 outside global unicast, `localhost`, `.local`, `.lan`,
+  `.home.arpa` and similar names, and single-label names such as `router`.
+- `checkDestination` also asks the backend's `check_host`, which resolves the name with
+  `asyncio`'s `getaddrinfo` and refuses it if any address is non-public (`main.py`, without
+  the `ipaddress` module Decky's Python lacks). Feeds and podcast episodes use this. Previews
+  come from Apple's catalog and only get `allowedUrl`, so they still play with the backend down.
+- Artwork, drawn as a CSS background, only gets `allowedUrl`. Its normalized `href` is used,
+  which can't contain a quote or line break, so it can't escape `url("…")`.
+
+What the plugin can't do: Decky's proxy follows redirects itself, and it and Steam's browser
+resolve names again after the check. A feed host that redirects to, or briefly re-resolves to
+(DNS rebinding), a home-network address isn't caught. Closing that needs Decky Loader to check
+destinations, including on each redirect. Tests: `OutsideAddressTests` in
+`tests/test_backend.py` and the two hostile-feed scenarios in the UI harness (its backend
+answers DNS from a fixed table in `tests/ui/py_bridge.py`).
+
 ## 5. Audio and other media
 
 - Play audio in the UI with an `HTMLAudioElement` created at module scope. It keeps playing

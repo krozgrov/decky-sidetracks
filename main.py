@@ -3,6 +3,9 @@
 Deliberately small: it only stores what must survive a reboot (settings,
 podcast library, resume positions) in Decky's per-plugin settings directory.
 
+It also checks where a podcast host name resolves (`check_host`), so a hostile feed can't aim
+Decky's proxy at the user's home network.
+
 Everything else happens in the UI:
   * Apple web requests go through Decky's own `fetchNoCors` (src/lib/apple.ts)
   * podcast RSS is parsed with the browser's XML parser (src/lib/feed.ts)
@@ -90,6 +93,61 @@ def _lan_ip() -> str:
         return "127.0.0.1"
     finally:
         s.close()
+
+
+# ---------- outside addresses ----------
+# Decky's fetchNoCors proxy makes requests from the Deck itself, so a hostile podcast feed could
+# point it at the user's router or other services on the home network. The UI rejects such
+# addresses written out (src/lib/urlPolicy.ts); this checks where a host name really leads.
+# Ranges that never belong to the public internet:
+def _v4(a: int, b: int, c: int, d: int) -> int:
+    return (a << 24) | (b << 16) | (c << 8) | d
+
+
+NON_PUBLIC_V4 = (
+    (_v4(0, 0, 0, 0), 8),  # "this network"
+    (_v4(10, 0, 0, 0), 8),  # private
+    (_v4(100, 64, 0, 0), 10),  # carrier-grade NAT
+    (_v4(127, 0, 0, 0), 8),  # loopback
+    (_v4(169, 254, 0, 0), 16),  # link-local
+    (_v4(172, 16, 0, 0), 12),  # private
+    (_v4(192, 0, 0, 0), 24),  # IETF protocol assignments
+    (_v4(192, 0, 2, 0), 24),  # documentation
+    (_v4(192, 168, 0, 0), 16),  # private
+    (_v4(198, 18, 0, 0), 15),  # benchmarking
+    (_v4(198, 51, 100, 0), 24),  # documentation
+    (_v4(203, 0, 113, 0), 24),  # documentation
+    (_v4(224, 0, 0, 0), 3),  # multicast, reserved, broadcast
+)
+
+
+def _public_v4(packed: bytes) -> bool:
+    n = int.from_bytes(packed, "big")
+    return not any(n >> (32 - bits) == net >> (32 - bits) for net, bits in NON_PUBLIC_V4)
+
+
+def _public_ip(addr: str) -> bool:
+    """True for an address on the public internet (no ipaddress module in Decky's Python)."""
+    try:
+        return _public_v4(socket.inet_pton(socket.AF_INET, addr))
+    except OSError:
+        pass
+    try:
+        b = socket.inet_pton(socket.AF_INET6, addr.split("%", 1)[0])
+    except OSError:
+        return False
+    if b[:12] == bytes(10) + b"\xff\xff":  # IPv4-mapped
+        return _public_v4(b[12:])
+    if b[0] & 0xE0 != 0x20:  # only global unicast, 2000::/3
+        return False
+    # Teredo and 6to4 carry an IPv4 address inside; documentation is never real
+    return b[:4] not in (b"\x20\x01\x00\x00", b"\x20\x01\x0d\xb8") and b[:2] != b"\x20\x02"
+
+
+async def _addresses(host: str) -> list[str]:
+    """Every address a host name resolves to. Replaced in the UI harness."""
+    infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    return [info[4][0] for info in infos]
 
 
 def _same(a: str, b: str) -> bool:
@@ -446,6 +504,21 @@ class Plugin:
         self._save()
         decky.logger.info("Phone sign-in completed")
         return reply(200, True)
+
+    # ---------- outside addresses ----------
+    async def check_host(self, host: str) -> dict[str, Any]:
+        """Whether every address `host` resolves to is on the public internet."""
+        host = str(host).strip().strip("[]").rstrip(".").lower()
+        if not host or len(host) > 253:
+            return {"ok": False, "error": "This web address has no valid host."}
+        try:
+            addrs = await asyncio.wait_for(_addresses(host), timeout=5)
+        except (OSError, asyncio.TimeoutError, UnicodeError):
+            return {"ok": False, "error": f"Couldn't look up {host}. Check the Deck's internet connection."}
+        if not addrs or not all(_public_ip(a) for a in addrs):
+            decky.logger.warning(f"Refused {host}: it leads to {', '.join(addrs) or 'nowhere'}")
+            return {"ok": False, "error": f"{host} points at your local network, so SideTracks won't open it."}
+        return {"ok": True}
 
     # ---------- diagnostics ----------
     # ---------- full-length songs ----------

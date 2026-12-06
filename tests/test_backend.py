@@ -78,6 +78,7 @@ class DeckyProtocolTests(FreshSettingsDir):
             "get_diagnostics": [],
             "start_phone_signin": [],
             "cancel_phone_signin": [],
+            "check_host": ["127.0.0.1"],
             "widevine_status": [],
             "widevine_enable": [],
             "widevine_disable": [],
@@ -169,6 +170,59 @@ class PhoneSigninTests(FreshSettingsDir, unittest.IsolatedAsyncioTestCase):
             b"POST /pair HTTP/1.1\r\nHost: deck\r\nContent-Length: 999999\r\n\r\n"
         )
         self.assertEqual(status, 400)
+
+
+class OutsideAddressTests(unittest.IsolatedAsyncioTestCase):
+    """check_host: where a feed or episode host really leads (Decky's proxy fetches from the Deck)."""
+
+    def test_public_and_non_public_addresses(self):
+        public = ["8.8.8.8", "93.184.215.14", "172.32.0.1", "::ffff:8.8.8.8", "2606:4700::1111"]
+        local = ["10.1.2.3", "192.168.1.1", "127.0.0.1", "172.31.255.255", "100.64.0.1", "169.254.169.254",
+                 "0.0.0.0", "224.0.0.1",  # noqa: S104 - a test value, not a bind address
+                 "255.255.255.255", "::", "::1", "fe80::1", "fe80::1%eth0", "fc00::1",
+                 "::ffff:192.168.0.1", "2001:db8::1", "2002:c0a8:101::1", "2001:0:1::1", "64:ff9b::a00:1", "bogus"]
+        for a in public:
+            self.assertTrue(main._public_ip(a), a)
+        for a in local:
+            self.assertFalse(main._public_ip(a), a)
+
+    async def check(self, host, *addrs, error=None):
+        async def fake(h):
+            self.assertEqual(h, host.strip("[]").rstrip(".").lower())
+            if error:
+                raise error
+            return list(addrs)
+
+        real, main._addresses = main._addresses, fake
+        try:
+            return await main.Plugin().check_host(host)
+        finally:
+            main._addresses = real
+
+    async def test_public_host_allowed(self):
+        self.assertEqual(await self.check("feeds.example.com", "93.184.215.14", "2606:4700::1"), {"ok": True})
+
+    async def test_host_leading_home_refused(self):
+        r = await self.check("intranet.example.com", "192.168.1.20")
+        self.assertFalse(r["ok"])
+        self.assertIn("local network", r["error"])
+
+    async def test_any_private_address_refuses_the_host(self):
+        self.assertFalse((await self.check("mixed.example.com", "93.184.215.14", "127.0.0.1"))["ok"])
+
+    async def test_lookup_failure_refuses(self):
+        r = await self.check("nowhere.example.com", error=OSError("no such host"))
+        self.assertFalse(r["ok"])
+        self.assertIn("Couldn't look up", r["error"])
+
+    async def test_empty_or_oversized_host_refused(self):
+        p = main.Plugin()
+        self.assertFalse((await p.check_host(""))["ok"])
+        self.assertFalse((await p.check_host("a" * 300))["ok"])
+
+    async def test_real_lookup_of_an_ip_literal(self):
+        self.assertFalse((await main.Plugin().check_host("127.0.0.1"))["ok"])
+        self.assertTrue((await main.Plugin().check_host("8.8.8.8"))["ok"])
 
 
 class PluginTests(FreshSettingsDir):
