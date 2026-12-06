@@ -50,12 +50,14 @@ export interface Settings {
   volume: number;
   playbackRate: number;
   musicDeveloperToken: string;
-  musicUserToken: string;
   widevineEnabled: boolean;
 }
 
 export const getSettings = callable<[], Settings>("get_settings");
 export const setSetting = callable<[key: keyof Settings, value: unknown], boolean>("set_setting");
+/** The Apple Music sign-in is kept out of the settings above; "" means signed out. */
+export const getMusicUserToken = callable<[], string>("get_music_user_token");
+export const setMusicUserToken = callable<[token: string], boolean>("set_music_user_token");
 
 export const getProgress = callable<[guids: string[]], Record<string, number>>("get_progress");
 

@@ -204,6 +204,21 @@ async function startPlugin(
       problems.push(`unexpected proxied request: ${target}`);
       return route.fulfill({ status: 404, body: "no fixture" });
     }
+    if (u.host === "api.music.apple.com") {
+      // Straight from Steam's browser, never via Decky's proxy (which logs headers). Apple
+      // allows cross-origin requests, so answer like Apple does.
+      const cors = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "authorization,music-user-token",
+        "access-control-allow-methods": "GET,OPTIONS",
+      };
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      hits.direct.push(url);
+      const fx = fixtureFor(url, route.request().headers());
+      if (fx) return route.fulfill({ status: fx.status, contentType: fx.contentType, body: fx.body, headers: cors });
+      problems.push(`unexpected Apple Music API request: ${url}`);
+      return route.fulfill({ status: 404, headers: cors, body: "no fixture" });
+    }
     if (u.host === "is1-ssl.mzstatic.com") return route.fulfill({ status: 204 }); // artwork
     if (u.host === "js-cdn.music.apple.com") return route.abort(); // MusicKit: not available offline
     const fx = fixtureFor(url);
@@ -400,6 +415,11 @@ const scenarios = {
     await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
     await waitForPlayback(ctx.page); // no MusicKit or Widevine here, so the preview plays
     if (!ctx.hits.direct.some((u) => u.includes("preview-901"))) throw new Error("library preview not requested");
+    // The tokens never pass through Decky's proxy, whose debug log records request headers.
+    if (ctx.hits.proxy.some((u) => new URL(u).host === "api.music.apple.com")) {
+      throw new Error("Apple Music API called through Decky's proxy");
+    }
+    if (!ctx.hits.direct.some((u) => u.includes("/v1/me/library/playlists"))) throw new Error("library not requested");
     const nowPlaying = await ctx.page.locator('section[data-panel="Now Playing"]').innerHTML();
     if (/\{[whcf]\}/.test(nowPlaying)) throw new Error("Now Playing artwork still has Apple's {w}x{h} template");
     await ctx.page.getByRole("button", { name: "← Back" }).click();

@@ -1,11 +1,12 @@
 /**
  * The signed-in user's Apple Music library, from the Apple Music API.
  *
- * Needs the developer token and the Music User Token from phone sign-in. Requests go
- * through Decky's fetchNoCors like the rest of the Apple calls, so browsing the library
- * works even where MusicKit JS (full-length playback) can't load.
+ * Needs the developer token and the Music User Token from phone sign-in. Unlike the other
+ * Apple calls, these go straight from Steam's browser with `fetch`, not through Decky's
+ * fetchNoCors: Decky's proxy logs request headers at debug level, which would put both
+ * tokens in Decky's logs. Apple's API allows cross-origin requests with these headers
+ * (MusicKit JS relies on it), and this works even where MusicKit JS itself can't load.
  */
-import { fetchNoCors } from "@decky/api";
 import { formatArtwork } from "./artwork";
 
 const API = "https://api.music.apple.com/v1";
@@ -34,9 +35,11 @@ export interface LibraryItem {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 async function get(path: string, t: Tokens): Promise<any> {
   const res = await Promise.race([
-    fetchNoCors(`${API}${path}`, {
+    fetch(`${API}${path}`, {
       method: "GET",
       headers: { Authorization: `Bearer ${t.developerToken}`, "Music-User-Token": t.userToken },
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
     }),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Apple Music didn't respond")), TIMEOUT_MS)),
   ]);

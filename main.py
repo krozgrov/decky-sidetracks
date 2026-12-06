@@ -48,7 +48,10 @@ MAX_PROGRESS_ENTRIES = 500
 MAX_HISTORY_ENTRIES = 30
 FINISHED_WITHIN_SECONDS = 30  # this close to the end counts as finished (5% for short audio)
 HISTORY_FIELDS = ("title", "show", "artwork", "url", "duration", "feedUrl")
-PRIVATE_KEYS = ("progress", "history")
+# Not in get_settings or set_setting. The sign-in has its own pair of calls, so it isn't part of
+# every settings read the UI makes (or anything that logs one).
+PRIVATE_KEYS = ("progress", "history", "musicUserToken")
+MAX_TOKEN_CHARS = 8192
 
 # ---------- phone sign-in (QR pairing) ----------
 # The Deck opens a short-lived HTTP endpoint on the local network. The phone's
@@ -62,12 +65,13 @@ MAX_REQUEST_BYTES = 16 * 1024
 MAX_SEALED_CHARS = 12000
 BASE64URL = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
-CALLBACK_PAGE = b"""<!doctype html>
+# Raw bytes: \u escapes below are for JavaScript, not Python.
+CALLBACK_PAGE = rb"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SideTracks</title>
 <style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;display:grid;place-items:center;
 min-height:90vh;margin:0;text-align:center;padding:1rem}h1{font-size:1.4rem}.err{color:#ff6b6b}</style>
-</head><body><main><h1 id="t">Finishing sign-in\u2026</h1><p id="m"></p></main>
+</head><body><main><h1 id="t">Finishing sign-in&hellip;</h1><p id="m"></p></main>
 <script>
 (async () => {
   const p = new URLSearchParams(location.hash.slice(1));
@@ -183,11 +187,25 @@ def _home() -> str:
     return getattr(decky, "DECKY_USER_HOME", "") or os.path.expanduser("~")
 
 
+def _strict_version(version: str) -> bool:
+    """A Widevine version such as 4.10.3112.0. It names a folder we create and later delete,
+    so nothing else (no slashes, dots-only, spaces or non-ASCII digits) is accepted."""
+    parts = version.split(".") if isinstance(version, str) else []
+    return 2 <= len(parts) <= 6 and all(0 < len(p) <= 9 and p.isascii() and p.isdigit() for p in parts)
+
+
 def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split(".")) if _strict_version(version) else ()
+
+
+def _trusted_file(path: str) -> bool:
+    """A regular file (not a link) owned by us or root that no other user can modify."""
     try:
-        return tuple(int(x) for x in version.split("."))
-    except ValueError:
-        return ()
+        st = os.lstat(path)
+    except OSError:
+        return False
+    regular = (st.st_mode & 0o170000) == 0o100000
+    return regular and st.st_uid in (0, os.getuid()) and not st.st_mode & 0o022
 
 
 def _read_cdm(folder: str) -> dict[str, str] | None:
@@ -201,7 +219,9 @@ def _read_cdm(folder: str) -> dict[str, str] | None:
     interfaces = [x.strip() for x in str(manifest.get("x-cdm-interface-versions", "")).split(",")]
     if not _version_key(version) or STEAM_CDM_INTERFACE not in interfaces:
         return None
-    if not os.path.isfile(os.path.join(folder, WIDEVINE_LIBRARY)):
+    # Steam's browser will load this library, so take it only from a plain file that only
+    # its owner (this user, or root for system Flatpaks) can change.
+    if not _trusted_file(os.path.join(folder, WIDEVINE_LIBRARY)):
         return None
     return {"version": version, "path": folder}
 
@@ -248,10 +268,13 @@ def _widevine_sources() -> list[dict[str, str]]:
 
 
 def _copy_tree(src: str, dst: str) -> None:
-    """Copy a folder, keeping file modes (shutil may not be bundled)."""
-    for root, _dirs, files in os.walk(src):
+    """Copy a folder, keeping file modes (shutil may not be bundled). Refuses links inside it."""
+    for root, dirs, files in os.walk(src):
         target = os.path.join(dst, os.path.relpath(root, src))
         os.makedirs(target, exist_ok=True)
+        for name in dirs + files:
+            if os.path.islink(os.path.join(root, name)):
+                raise OSError(f"refusing to copy the link {os.path.join(root, name)}")
         for name in files:
             source = os.path.join(root, name)
             dest = os.path.join(target, name)
@@ -274,6 +297,22 @@ def _remove_tree(path: str) -> None:
             p = os.path.join(root, name)
             os.remove(p) if os.path.islink(p) else os.rmdir(p)
     os.rmdir(path)
+
+
+def _widevine_folder(profile: str) -> str:
+    """<profile>/WidevineCdm, refusing a link that would send our copies and deletions elsewhere."""
+    folder = os.path.join(profile, WIDEVINE_DIR)
+    if os.path.islink(folder):
+        raise OSError(f"{folder} is a link")
+    return folder
+
+
+def _our_versions(marker_path: str) -> set[str]:
+    """Versions the marker says we copied. Anyone who can write Steam's profile can edit it, so
+    only plain version names count: each becomes <folder>/<version> and nothing else."""
+    data = _read_json(marker_path, {})
+    versions = data.get("versions", []) if isinstance(data, dict) else []
+    return {v for v in versions if isinstance(v, str) and _strict_version(v)}
 
 
 def _write_json(path: str, data: Any) -> None:
@@ -326,6 +365,13 @@ class Plugin:
             decky.logger.error(f"Failed to read settings: {e}")
         if self.settings.get("signinPageUrl") in OLD_SIGNIN_PAGE_URLS:
             self.settings["signinPageUrl"] = DEFAULT_SETTINGS["signinPageUrl"]
+        try:  # saved by an older version with the default (often world-readable) permissions
+            if os.stat(self.settings_path).st_mode & 0o077:
+                os.chmod(self.settings_path, 0o600)
+        except FileNotFoundError:
+            pass  # first run: nothing saved yet; _save() creates it owner-only
+        except OSError as e:
+            decky.logger.warning(f"Couldn't make settings owner-only: {e}")
 
     async def _main(self):
         self._ensure()
@@ -346,9 +392,12 @@ class Plugin:
         pass
 
     def _save(self):
+        """Owner-only (0600): the file holds the Apple Music sign-in."""
         os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
         tmp = self.settings_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o600)  # if a .tmp was left over with other permissions
             json.dump(self.settings, f)
         os.replace(tmp, self.settings_path)
 
@@ -363,6 +412,20 @@ class Plugin:
         if key not in DEFAULT_SETTINGS or key in (*PRIVATE_KEYS, "subscriptions"):
             return False
         self.settings[key] = value
+        self._save()
+        return True
+
+    async def get_music_user_token(self) -> str:
+        """The Apple Music sign-in from phone sign-in, or "" when signed out."""
+        self._ensure()
+        return str(self.settings.get("musicUserToken") or "")
+
+    async def set_music_user_token(self, token: str) -> bool:
+        """Saves the sign-in the UI decrypted after phone sign-in; "" signs out."""
+        self._ensure()
+        if not isinstance(token, str) or len(token) > MAX_TOKEN_CHARS:
+            return False
+        self.settings["musicUserToken"] = token.strip()
         self._save()
         return True
 
@@ -549,12 +612,12 @@ class Plugin:
             return {"ok": False, "error": "No Widevine library found. Install Google Chrome from Discover first."}
         source = sources[0]
         version = source["version"]
-        folder = os.path.join(profile, WIDEVINE_DIR)
-        dest = os.path.join(folder, version)
-        marker_path = os.path.join(folder, WIDEVINE_MARKER)
         try:
+            folder = _widevine_folder(profile)
+            dest = os.path.join(folder, version)
+            marker_path = os.path.join(folder, WIDEVINE_MARKER)
             os.makedirs(folder, exist_ok=True)
-            ours = set(_read_json(marker_path, {}).get("versions", []))
+            ours = _our_versions(marker_path)
             if not _read_cdm(dest):
                 tmp = os.path.join(folder, f".{version}.tmp")
                 _remove_tree(tmp)
@@ -601,10 +664,10 @@ class Plugin:
         profile = _steam_profile()
         if not profile:
             return {"ok": True}
-        folder = os.path.join(profile, WIDEVINE_DIR)
-        marker_path = os.path.join(folder, WIDEVINE_MARKER)
-        ours = set(_read_json(marker_path, {}).get("versions", []))
         try:
+            folder = _widevine_folder(profile)
+            marker_path = os.path.join(folder, WIDEVINE_MARKER)
+            ours = _our_versions(marker_path)
             hint_path = os.path.join(folder, WIDEVINE_HINT)
             hint = _read_json(hint_path, {})
             if isinstance(hint, dict) and os.path.basename(str(hint.get("Path", ""))) in ours:
