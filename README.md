@@ -20,23 +20,27 @@ If you find SideTracks useful, consider supporting development:
 
 ---
 
+## v0.5.3 – Security hardening
+
+- **Changed**: Phone sign-in encrypts your Apple Music sign-in with a one-time key from the QR
+  code, so it never crosses your network in the clear. Update SideTracks before signing in again:
+  older versions can't sign in with the new sign-in page.
+- **Changed**: Podcast feeds, episodes and artwork that point at your home network (your router or
+  other devices) are refused, and very large feeds are cut off at 20 MB.
+- **Changed**: Your settings file, which holds your Apple Music sign-in, is readable only by your
+  user account, and your sign-in no longer appears in Decky's logs.
+- **Changed**: Turning full-length songs on or off only ever touches SideTracks' own copy of
+  Widevine.
+- **Fixed**: The Deck's sign-in page shows "Finishing sign-in…" instead of a stray code.
+
+---
+
 ## v0.5.2 – New logo
 
 - **Added**: SideTracks has a logo, and Apple's sign-in window on your phone now shows it.
 - **Added**: A [SideTracks home page](https://krozgrov.github.io/decky-sidetracks/) with download
   and install links.
 - **Changed**: Shorter sign-in text on the Music tab.
-
----
-
-## v0.5.1 – Tidier Settings and album art
-
-- **Changed**: Settings shows **Sign in again with your phone** only when your Apple Music sign-in
-  has expired.
-- **Changed**: **Full-length songs** is a single switch in Settings. Turning it on offers to restart
-  Steam now or later.
-- **Fixed**: Now Playing shows album art for full-length songs instead of a grey box.
-- **Fixed**: Album and playlist artwork no longer fails to load for some items.
 
 ---
 
