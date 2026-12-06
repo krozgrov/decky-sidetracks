@@ -20,6 +20,18 @@ If you find SideTracks useful, consider supporting development:
 
 ---
 
+## v0.5.4 – More hardening
+
+- **Changed**: Podcast artwork whose address leads into your home network isn't loaded, the same
+  check feeds and episodes already get.
+- **Changed**: Settings and Widevine files are always written as new files, so a link left in
+  their place can't redirect them, and settings copies left by older versions of the plugin are
+  made readable only by your user account.
+- **Changed**: After you sign in on your phone, it says **Sent to your Deck**; the Deck confirms
+  when it's signed in.
+
+---
+
 ## v0.5.3 – Security hardening
 
 - **Changed**: Phone sign-in encrypts your Apple Music sign-in with a one-time key from the QR
