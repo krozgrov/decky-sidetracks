@@ -5,6 +5,7 @@
  */
 import { fetchNoCors } from "@decky/api";
 import type { Podcast, Song } from "./backend";
+import { checkDestination } from "./urlPolicy";
 
 const ITUNES_SEARCH = "https://itunes.apple.com/search";
 const ITUNES_LOOKUP = "https://itunes.apple.com/lookup";
@@ -19,19 +20,47 @@ export const setCountry = (c: string) => {
 };
 
 const TIMEOUT_MS = 20000;
-const MAX_FEED_CHARS = 20 * 1024 * 1024;
+const MAX_FEED_BYTES = 20 * 1024 * 1024;
 
-async function get(url: string): Promise<Response> {
-  if (!/^https?:\/\//i.test(url)) throw new Error(`Unsupported URL: ${url}`);
-  const res = await Promise.race([
-    fetchNoCors(url, { method: "GET" }),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Request timed out")), TIMEOUT_MS)),
-  ]);
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-  return res;
+/** Reads at most `max` bytes, cancelling the download (and Decky's upstream request) past that. */
+async function readCapped(res: Response, max: number, tooLarge: string): Promise<string> {
+  if (!res.body) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let out = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return out + decoder.decode();
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(tooLarge);
+    }
+    out += decoder.decode(value, { stream: true });
+  }
 }
 
-const getJson = async <T>(url: string): Promise<T> => (await get(url)).json() as Promise<T>;
+/**
+ * GET through Decky's proxy. The deadline covers the whole download, not just the headers,
+ * and aborting it stops the transfer.
+ */
+async function get(url: string, max = MAX_FEED_BYTES, tooLarge = "Response is too large"): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchNoCors(url, { method: "GET", signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+    return await readCapped(res, max, tooLarge);
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new Error(`${new URL(url).host} took too long to answer`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const getJson = async <T>(url: string): Promise<T> => JSON.parse(await get(url)) as T;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toPodcast(r: any): Podcast {
@@ -62,10 +91,10 @@ export async function topPodcasts(limit = 25): Promise<Podcast[]> {
   return ids.map((id) => byId.get(id)).filter((r) => r?.feedUrl).map(toPodcast);
 }
 
+/** A podcast feed: anyone can write one, so its address must lead to the public internet. */
 export async function fetchFeed(feedUrl: string): Promise<string> {
-  const text = await (await get(feedUrl)).text();
-  if (text.length > MAX_FEED_CHARS) throw new Error("Podcast feed is too large");
-  return text;
+  const url = await checkDestination(feedUrl);
+  return get(url.href, MAX_FEED_BYTES, "Podcast feed is too large");
 }
 
 function toSong(r: any): Song {

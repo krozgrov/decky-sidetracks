@@ -1,6 +1,8 @@
 import { CSSProperties } from "react";
+import { safeImageUrl } from "../lib/urlPolicy";
 
 export function Artwork({ src, size = 48, style }: { src?: string; size?: number; style?: CSSProperties }) {
+  const href = safeImageUrl(src); // artwork comes from podcast feeds, which anyone can write
   return (
     <div
       style={{
@@ -9,7 +11,7 @@ export function Artwork({ src, size = 48, style }: { src?: string; size?: number
         minWidth: size,
         borderRadius: 6,
         backgroundColor: "#2a2d34",
-        backgroundImage: src ? `url("${src}")` : undefined,
+        backgroundImage: href ? `url("${href}")` : undefined,
         backgroundSize: "cover",
         backgroundPosition: "center",
         ...style,

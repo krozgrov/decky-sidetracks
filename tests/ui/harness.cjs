@@ -164,7 +164,10 @@ async function servePhoneSite(context) {
   });
 }
 
-async function startPlugin(browser, { dead = false, blockDirectMedia = false, settings = null, widevine = "none" } = {}) {
+async function startPlugin(
+  browser,
+  { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null } = {},
+) {
   const backend = new Backend({ dead, settings, widevine });
   const page = await browser.newPage();
   const problems = [];
@@ -193,6 +196,9 @@ async function startPlugin(browser, { dead = false, blockDirectMedia = false, se
     if (u.host === "127.0.0.1:1337" && u.pathname === "/fetch") {
       const target = u.searchParams.get("fetch_url");
       hits.proxy.push(target);
+      if (feedXml && new URL(target).host === "feeds.example.com") {
+        return route.fulfill({ status: 200, contentType: "application/rss+xml", body: feedXml });
+      }
       const fx = fixtureFor(target, route.request().headers());
       if (fx) return route.fulfill({ status: fx.status, contentType: fx.contentType, body: fx.body });
       problems.push(`unexpected proxied request: ${target}`);
@@ -327,6 +333,51 @@ const scenarios = {
       const [m, sec] = el.textContent.split(" / ")[0].split(":").map(Number);
       return m * 60 + sec >= min;
     }, before, { timeout: 10000 });
+    return ctx;
+  },
+
+  async "podcast: a hostile feed can't reach the home network"(browser) {
+    // Any request to these hosts lands in ctx.problems as unexpected, failing the scenario.
+    const hostile = fs
+      .readFileSync(path.join(FIX, "feed.xml"), "utf8")
+      .replace("https://media.example.com/history-ep-2.mp3", "http://192.168.1.1/admin.mp3")
+      .replace("https://media.example.com/history-ep-1.mp3", "https://intranet.example.com/ep1.mp3")
+      .replaceAll("https://is1-ssl.mzstatic.com/test/600x600.jpg", "http://127.0.0.1:8080/art.png");
+    const intranetShow = {
+      collectionId: 9,
+      title: "Intranet Show",
+      artist: "Nobody",
+      artwork: "http://router/logo.png",
+      feedUrl: "https://intranet.example.com/feed.xml",
+      genre: "",
+    };
+    const ctx = await startPlugin(browser, { feedXml: hostile, settings: { subscriptions: [intranetShow] } });
+
+    // A feed whose public-looking name leads into the home network isn't fetched.
+    await ctx.page.locator('section[data-panel="Your Library"]').getByText("Intranet Show").click();
+    await ctx.page.getByText("intranet.example.com points at your local network, so SideTracks won't open it.").waitFor();
+    await ctx.page.getByRole("button", { name: "← Back" }).click();
+
+    // Episodes that point there don't play, and the feed's artwork isn't loaded.
+    await ctx.page.getByRole("button", { name: "Browse top charts" }).click();
+    await ctx.page.getByText("Hardcore Test History").first().click();
+    await ctx.page.getByText("Episode 2: The Sequel").click();
+    await ctx.page.getByText("192.168.1.1 is on your local network, so SideTracks won't open it.").waitFor();
+    await ctx.page.getByText("Episode 1: Origins & More").click();
+    await ctx.page.getByText("intranet.example.com points at your local network, so SideTracks won't open it.").waitFor();
+    await ctx.page.waitForTimeout(500); // give any stray request time to show up
+    if (ctx.hits.proxy.some((u) => !/^https:\/\/(itunes\.apple\.com|rss\.applemarketingtools\.com|feeds\.example\.com)\//.test(u))) {
+      throw new Error(`proxied a request it shouldn't have: ${ctx.hits.proxy.join(", ")}`);
+    }
+    return ctx;
+  },
+
+  async "podcast: an oversized feed is cut off, not read to the end"(browser) {
+    const huge = `<?xml version="1.0"?><rss><channel><title>Huge</title>${" ".repeat(21 * 1024 * 1024)}</channel></rss>`;
+    const ctx = await startPlugin(browser, { feedXml: huge });
+    await ctx.page.getByRole("button", { name: "Browse top charts" }).click();
+    await ctx.page.getByText("Hardcore Test History").first().click();
+    await ctx.page.getByText("Podcast feed is too large").waitFor();
     return ctx;
   },
 

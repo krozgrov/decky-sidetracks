@@ -31,6 +31,21 @@ async def _emit(event, *args):
 
 
 decky.emit = _emit
+
+# Where the harness's hosts "resolve". intranet.example.com stands in for a public-looking name
+# that leads into the home network.
+FAKE_DNS = {
+    "feeds.example.com": "93.184.215.14",
+    "media.example.com": "93.184.215.14",
+    "audio-ssl.itunes.apple.com": "17.253.144.10",
+    "intranet.example.com": "192.168.1.20",
+}
+
+
+async def _fake_dns(host):
+    if host not in FAKE_DNS:
+        raise OSError(f"harness has no DNS entry for {host}")
+    return [FAKE_DNS[host]]
 sys.modules["decky"] = decky
 sys.modules["decky_plugin"] = decky
 
@@ -40,6 +55,7 @@ async def main():
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     module.FLATPAK_SYSTEM_DIR = os.path.join(decky.DECKY_USER_HOME, "flatpak-system")  # never the real one
+    module._addresses = _fake_dns  # no real DNS: the harness serves every host itself
     plugin = module.Plugin()
     asyncio.get_event_loop().create_task(plugin._main())
 

@@ -7,6 +7,7 @@ import { getExternalResourceURL } from "@decky/api";
 import { formatArtwork } from "./artwork";
 import { saveProgress, setSetting } from "./backend";
 import * as mk from "./musickit";
+import { allowedUrl, checkDestination } from "./urlPolicy";
 
 export type Source = "podcast" | "preview" | "applemusic";
 
@@ -183,7 +184,21 @@ class Player {
     this.set({ track, position: track.startAt ?? 0, duration: track.duration ?? 0, error: null, buffering: true });
     this.proxied = false;
     this.audio.playbackRate = track.source === "podcast" ? this.state.rate : 1;
-    await this.load(track.url ?? "", track.startAt ?? 0);
+    let url: string;
+    try {
+      // Episode addresses come from podcast feeds, which anyone can write. Steam's browser and,
+      // on fallback, Decky's proxy fetch them from the Deck, so they must lead off the home network.
+      // Previews come from Apple's catalog and must play even when the backend is down.
+      const raw = track.url ?? "";
+      url = (track.source === "podcast" ? await checkDestination(raw) : allowedUrl(raw)).href;
+    } catch (e) {
+      if (this.state.track !== track) return; // something else started meanwhile
+      this.audio.removeAttribute("src");
+      this.set({ playing: false, buffering: false, error: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+    if (this.state.track !== track) return;
+    await this.load(url, track.startAt ?? 0);
   }
 
   private async load(src: string, startAt: number) {
