@@ -270,15 +270,16 @@ def _widevine_sources() -> list[dict[str, str]]:
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 
-def _create_exclusive(path: str, perms: int) -> int:
+def _create_exclusive(path: str) -> int:
     """A brand-new file to write. Whatever is at `path` is removed first (a link is removed, not
     followed), and anything that appears there in between makes the open fail, so a link planted
-    in Steam's profile or the settings folder can't redirect the write."""
+    in Steam's profile or the settings folder can't redirect the write. Created owner-only
+    (Steam's browser runs as the same user); callers may widen it afterwards."""
     try:
         os.unlink(path)
     except FileNotFoundError:
-        pass
-    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, perms)
+        pass  # nothing there yet, which is the usual case
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o600)
 
 
 def _owner_only(path: str) -> None:
@@ -302,7 +303,7 @@ def _copy_tree(src: str, dst: str) -> None:
         for name in files:
             source = os.path.join(root, name)
             dest = os.path.join(target, name)
-            with open(source, "rb") as fin, os.fdopen(_create_exclusive(dest, 0o600), "wb") as fout:
+            with open(source, "rb") as fin, os.fdopen(_create_exclusive(dest), "wb") as fout:
                 while chunk := fin.read(1024 * 1024):
                     fout.write(chunk)
                 os.fchmod(fout.fileno(), os.fstat(fin.fileno()).st_mode & 0o777)
@@ -341,7 +342,7 @@ def _our_versions(marker_path: str) -> set[str]:
 
 def _write_json(path: str, data: Any) -> None:
     tmp = path + ".tmp"
-    with os.fdopen(_create_exclusive(tmp, 0o644), "w", encoding="utf-8") as f:
+    with os.fdopen(_create_exclusive(tmp), "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(tmp, path)
 
@@ -421,7 +422,7 @@ class Plugin:
         """Owner-only (0600): the file holds the Apple Music sign-in."""
         os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
         tmp = self.settings_path + ".tmp"
-        with os.fdopen(_create_exclusive(tmp, 0o600), "w", encoding="utf-8") as f:
+        with os.fdopen(_create_exclusive(tmp), "w", encoding="utf-8") as f:
             json.dump(self.settings, f)
         os.replace(tmp, self.settings_path)
 
