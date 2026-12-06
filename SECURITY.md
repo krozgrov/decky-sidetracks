@@ -18,4 +18,5 @@ Only the latest release gets security fixes.
 SideTracks keeps your podcast library, resume points and Apple Music sign-in in Decky's settings
 folder on your Steam Deck (`~/homebrew/settings/`). Nothing is sent anywhere except Apple's
 services and the podcast feeds you choose. Phone sign-in listens only on your local network, for
-5 minutes, for one sign-in protected by a one-time code.
+5 minutes, for one sign-in protected by a one-time code. The sign-in token crosses your network
+encrypted with a one-time key that only the QR code carries.

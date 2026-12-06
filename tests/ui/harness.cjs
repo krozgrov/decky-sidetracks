@@ -152,6 +152,18 @@ class Backend {
   }
 }
 
+/** Serves site/ as GitHub Pages would, at https://krozgrov.github.io/decky-sidetracks/. */
+async function servePhoneSite(context) {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png" };
+  await context.route("https://krozgrov.github.io/**", (r) => {
+    let rel = new URL(r.request().url()).pathname.replace(/^\/decky-sidetracks\//, "");
+    if (rel === "" || rel.endsWith("/")) rel += "index.html";
+    const file = path.join(ROOT, "site", rel);
+    if (!file.startsWith(path.join(ROOT, "site")) || !fs.existsSync(file)) return r.fulfill({ status: 404 });
+    return r.fulfill({ contentType: types[path.extname(file)] ?? "application/octet-stream", body: fs.readFileSync(file) });
+  });
+}
+
 async function startPlugin(
   browser,
   { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null } = {},
@@ -204,7 +216,8 @@ async function startPlugin(
     return route.abort();
   });
 
-  await page.goto("http://harness.local/");
+  // Steam's UI runs on https://steamloopback.host, a secure context (Web Crypto needs one)
+  await page.goto("https://harness.local/");
   await page.evaluate(() => window.__mount("/dist/index.js"));
   await page.getByText("SideTracks").first().waitFor();
   return { page, backend, problems, hits };
@@ -423,7 +436,11 @@ const scenarios = {
     const u = new URL(url);
     if (u.origin + u.pathname !== SIGNIN_PAGE) throw new Error(`QR points at ${u.origin + u.pathname}`);
     const frag = new URLSearchParams(u.hash.slice(1));
-    if (frag.get("dt") !== FAKE_DEV_TOKEN || !/^[0-9a-f]{32}$/.test(frag.get("code"))) {
+    if (
+      frag.get("dt") !== FAKE_DEV_TOKEN ||
+      !/^[0-9a-f]{32}$/.test(frag.get("code")) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(frag.get("k"))
+    ) {
       throw new Error(`bad QR fragment: ${u.hash}`);
     }
 
@@ -432,9 +449,9 @@ const scenarios = {
     const ph = await phone.newPage();
     const phoneProblems = [];
     ph.on("pageerror", (e) => phoneProblems.push(`phone page error: ${e.message}`));
-    await phone.route("https://krozgrov.github.io/**", (r) =>
-      r.fulfill({ contentType: "text/html", body: fs.readFileSync(path.join(ROOT, "site", "signin", "index.html")) }),
-    );
+    // Includes Content Security Policy violations on the sign-in page
+    ph.on("console", (m) => m.type() === "error" && phoneProblems.push(`phone console error: ${m.text()}`));
+    await servePhoneSite(phone);
     await phone.route("https://js-cdn.music.apple.com/**", (r) =>
       r.fulfill({ contentType: "text/javascript", body: FAKE_MUSICKIT }),
     );
@@ -442,7 +459,9 @@ const scenarios = {
     // Present the Deck to the phone as 10.0.0.99 and forward that to the real endpoint.
     const realDeck = frag.get("deck");
     const fakeDeck = `http://10.0.0.99:${new URL(realDeck).port}`;
+    const sentToDeck = [];
     await phone.route(`${fakeDeck}/**`, async (r) => {
+      sentToDeck.push(r.request().url(), r.request().postData() ?? "");
       const res = await r.fetch({ url: r.request().url().replace(fakeDeck, realDeck) });
       await r.fulfill({ response: res });
     });
@@ -453,6 +472,9 @@ const scenarios = {
     await ph.getByText("Signed in! ✅").waitFor({ timeout: 15000 });
     await phone.close();
     if (phoneProblems.length) throw new Error(phoneProblems.join("\n"));
+    // The hop to the Deck is plain HTTP: the token must only cross it encrypted.
+    if (!sentToDeck.some((x) => x.includes("sealed"))) throw new Error("phone sent no sealed token");
+    if (sentToDeck.some((x) => x.includes("fake-music-user-token"))) throw new Error("token sent to the Deck in the clear");
 
     // The Deck notices, saves the token and updates the UI.
     await ctx.page.getByText("Signed in ✅").waitFor();
@@ -472,11 +494,29 @@ const scenarios = {
     const deck = new URLSearchParams(url.hash.slice(1)).get("deck");
     const phone = await browser.newContext();
     const ph = await phone.newPage();
-    await ph.goto(`${deck}/callback#code=${"0".repeat(32)}&token=attacker`);
+    await ph.goto(`${deck}/callback#code=${"0".repeat(32)}&sealed=attacker`);
     await ph.getByText("Wrong sign-in code. Scan the QR code on the Deck again.").waitFor();
     await phone.close();
     if (ctx.backend.settingsFile().musicUserToken) throw new Error("forged token was saved");
     await ctx.page.getByTestId("signin-countdown").waitFor(); // still waiting for the real phone
+    return ctx;
+  },
+
+  async "phone sign-in: a token not sealed with the QR code's key is refused"(browser) {
+    // Someone on the network who saw the one-time code still can't plant their own token.
+    const ctx = await startPlugin(browser, { settings: { musicDeveloperToken: FAKE_DEV_TOKEN } });
+    await tab(ctx.page, "Settings");
+    await ctx.page.getByRole("button", { name: "Sign in with your phone" }).click();
+    const url = new URL(await ctx.page.locator("svg[data-signin-url]").getAttribute("data-signin-url"));
+    const frag = new URLSearchParams(url.hash.slice(1));
+    const forged = Buffer.alloc(64, 7).toString("base64url");
+    const phone = await browser.newContext();
+    const ph = await phone.newPage();
+    await ph.goto(`${frag.get("deck")}/callback#code=${frag.get("code")}&sealed=${forged}`);
+    await ph.getByText("Signed in! ✅").waitFor(); // the backend can't tell; the Deck UI can
+    await phone.close();
+    await ctx.page.getByTestId("signin-failed").waitFor();
+    if (ctx.backend.settingsFile().musicUserToken) throw new Error("forged token was saved");
     return ctx;
   },
 

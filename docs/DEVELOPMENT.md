@@ -24,10 +24,12 @@ needs two things:
    - In the Apple Developer portal, register a **Media ID** with **MusicKit**, then create a key
      under **Keys** with **Media Services** linked to it. Download the `.p8` file (once only) and
      keep it in a password manager.
-   - Create an environment named `release` (Settings → Environments), limit its deployment
-     branches and tags to `main` and `v*`, and add three environment secrets:
-     `MUSICKIT_KEY_P8` (the whole `.p8` file), `MUSICKIT_KEY_ID`, `MUSICKIT_TEAM_ID`. Only the
-     Build workflow's release job uses that environment, so pull requests can't read the key.
+   - Run `bash tools/configure_github.sh`. It creates an environment named `release` that only
+     `main` may use, a ruleset that stops `v*` tags being moved or deleted, and turns on
+     immutable releases. Then add three secrets to that environment (Settings → Environments →
+     release): `MUSICKIT_KEY_P8` (the whole `.p8` file), `MUSICKIT_KEY_ID`, `MUSICKIT_TEAM_ID`.
+     Only the Build workflow's release job uses that environment, and only on `main` when there
+     is a new version to publish, so pull requests and tags can't read the key.
    - Each token lasts 180 days. The **Apple Music token check** workflow fails, and GitHub emails
      you, when the latest release is 150 days old: publish a new release before then.
    - Without the secrets, builds work but Apple Music sign-in is unavailable. For local testing,
@@ -42,11 +44,13 @@ needs two things:
    and sign in. The phone hands the sign-in back to the Deck and the QR code closes.
 
    How it stays safe: the Deck listens only on your local network, only for 5 minutes, and only
-   for one sign-in with a random one-time code from the QR code. Tokens travel in the URL fragment,
-   which browsers never send to a web server, and the phone page only talks to a private
-   (home-network) address.
+   for one sign-in with a random one-time code from the QR code. The QR code also carries a
+   one-time encryption key: the phone encrypts Apple's token with it before sending it to the
+   Deck, so the token never crosses the network in the clear, and only the Deck's UI can read
+   it. Everything travels in the URL fragment, which browsers never send to a web server, and
+   the phone page only talks to a private (home-network) address.
 
-   The phone page is `site/signin/index.html`, published by GitHub Pages at
+   The phone page is `site/signin/index.html` and `signin.js`, published by GitHub Pages at
    `https://krozgrov.github.io/decky-sidetracks/signin/`. You can host the page on any HTTPS site instead and set
    `signinPageUrl` in the plugin's `settings.json`.
 

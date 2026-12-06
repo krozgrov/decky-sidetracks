@@ -21,8 +21,12 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
-      - name: Audit shipped npm dependencies
-        run: pnpm audit --prod --audit-level high
+      # All packages, not only shipped ones: build tools shape the bundle users install
+      - name: Audit npm dependencies
+        run: pnpm audit --audit-level high
+      # The release job installs these next to the Apple Music signing key
+      - name: Audit Python signing dependencies
+        run: python3 -I tools/audit_python_requirements.py tools/requirements-release.txt
 
   secrets:
     runs-on: ubuntu-latest
