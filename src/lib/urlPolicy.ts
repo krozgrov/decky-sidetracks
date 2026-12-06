@@ -98,7 +98,29 @@ export function safeImageUrl(raw?: string): string {
 const checkHost = callable<[host: string], { ok: boolean; error?: string }>("check_host");
 const CACHE_MS = 5 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 8000; // the backend's own lookup gives up after 5s
-const checked = new Map<string, { ok: boolean; error?: string; at: number }>();
+type HostCheck = { ok: boolean; error?: string };
+const checked = new Map<string, HostCheck & { at: number }>();
+/** One backend call per host at a time: a feed's episode list asks for the same artwork host at once. */
+const inFlight = new Map<string, Promise<HostCheck>>();
+
+/** Apple's artwork CDN, used by the catalog and Apple Music; needs no lookup. */
+const APPLE_ARTWORK = /(^|\.)mzstatic\.com$/;
+
+function askBackend(host: string): Promise<HostCheck> {
+  let p = inFlight.get(host);
+  if (!p) {
+    p = Promise.race([
+      checkHost(host),
+      new Promise<HostCheck>((resolve) =>
+        setTimeout(() => resolve({ ok: false, error: "The plugin backend didn't answer, so this address can't be checked." }), CHECK_TIMEOUT_MS),
+      ),
+    ])
+      .catch((e): HostCheck => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+      .finally(() => inFlight.delete(host));
+    inFlight.set(host, p);
+  }
+  return p;
+}
 
 /** `allowedUrl`, plus the backend's check of where the host name resolves. */
 export async function checkDestination(raw: string): Promise<URL> {
@@ -106,15 +128,22 @@ export async function checkDestination(raw: string): Promise<URL> {
   const host = u.hostname;
   let r = checked.get(host);
   if (!r || Date.now() - r.at > CACHE_MS) {
-    const answer = await Promise.race([
-      checkHost(host),
-      new Promise<{ ok: boolean; error: string }>((resolve) =>
-        setTimeout(() => resolve({ ok: false, error: "The plugin backend didn't answer, so this address can't be checked." }), CHECK_TIMEOUT_MS),
-      ),
-    ]);
+    const answer = await askBackend(host);
     r = { ...answer, at: Date.now() };
     if (answer.ok) checked.set(host, r); // a failed check is asked again next time
   }
   if (!r.ok) throw new BlockedUrlError(r.error || `${host} isn't allowed`);
   return u;
+}
+
+/**
+ * Whether an image address (already through `safeImageUrl`) can be shown right away: Apple's
+ * artwork CDN, or a host the backend cleared recently. Anything else waits for `checkDestination`.
+ */
+export function imageCleared(href: string): boolean {
+  if (!href) return false;
+  const host = new URL(href).hostname;
+  if (APPLE_ARTWORK.test(host)) return true;
+  const r = checked.get(host);
+  return !!r && r.ok && Date.now() - r.at <= CACHE_MS;
 }

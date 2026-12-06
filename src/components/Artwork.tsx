@@ -1,8 +1,30 @@
-import { CSSProperties } from "react";
-import { safeImageUrl } from "../lib/urlPolicy";
+import { CSSProperties, useEffect, useState } from "react";
+import { checkDestination, imageCleared, safeImageUrl } from "../lib/urlPolicy";
 
+/**
+ * Artwork comes from podcast feeds, which anyone can write, and Steam's browser fetches it from
+ * the Deck. So it is shown only once its host is known to lead to the public internet: Apple's
+ * CDN and recently checked hosts at once, others after the backend's lookup. Until then (or if
+ * the host leads into the home network) the grey placeholder stays.
+ */
 export function Artwork({ src, size = 48, style }: { src?: string; size?: number; style?: CSSProperties }) {
-  const href = safeImageUrl(src); // artwork comes from podcast feeds, which anyone can write
+  const safe = safeImageUrl(src);
+  const [href, setHref] = useState(() => (imageCleared(safe) ? safe : ""));
+  useEffect(() => {
+    if (imageCleared(safe)) {
+      setHref(safe);
+      return;
+    }
+    setHref("");
+    if (!safe) return;
+    let current = true;
+    checkDestination(safe)
+      .then(() => current && setHref(safe))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [safe]);
   return (
     <div
       style={{
