@@ -10,9 +10,9 @@ import { checkDestination } from "./urlPolicy";
 const ITUNES_SEARCH = "https://itunes.apple.com/search";
 const ITUNES_LOOKUP = "https://itunes.apple.com/lookup";
 const TOP_CHART = (country: string, limit: number) =>
-  `https://rss.applemarketingtools.com/api/v2/${country}/podcasts/top/${limit}/podcasts.json`;
+  `https://rss.marketingtools.apple.com/api/v2/${country}/podcasts/top/${limit}/podcasts.json`;
 const TOP_SONGS = (country: string, limit: number) =>
-  `https://rss.applemarketingtools.com/api/v2/${country}/music/most-played/${limit}/songs.json`;
+  `https://rss.marketingtools.apple.com/api/v2/${country}/music/most-played/${limit}/songs.json`;
 
 let country = "us";
 export const setCountry = (c: string) => {
