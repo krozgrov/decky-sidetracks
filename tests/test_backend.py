@@ -137,32 +137,42 @@ class PhoneSigninTests(FreshSettingsDir, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 404)
 
     async def test_wrong_code_rejected_and_nothing_saved(self):
-        status, out = await self.post_pair({"code": "0" * 32, "token": "stolen"})
+        status, out = await self.post_pair({"code": "0" * 32, "sealed": "c3RvbGVu"})
         self.assertEqual(status, 403)
         self.assertFalse(out["ok"])
         self.assertEqual(self.p.settings["musicUserToken"], "")
         self.assertEqual(EMITTED, [])
 
-    async def test_right_code_saves_token_emits_and_closes(self):
-        status, out = await self.post_pair({"code": self.info["code"], "token": "user-token-123"})
+    async def test_right_code_hands_sealed_token_to_ui_and_closes(self):
+        status, out = await self.post_pair({"code": self.info["code"], "sealed": "AAAA-bbbb_CCCC"})
         self.assertEqual((status, out["ok"]), (200, True))
-        self.assertEqual(self.p.settings["musicUserToken"], "user-token-123")
-        reloaded = main.Plugin()
-        self.assertEqual((await reloaded.get_settings())["musicUserToken"], "user-token-123")
+        # The backend never sees the token: the UI holds the key and saves it
+        self.assertEqual(self.p.settings["musicUserToken"], "")
         await asyncio.sleep(0.05)
-        self.assertEqual(EMITTED, [("phone_signin", ({"ok": True},))])
+        self.assertEqual(EMITTED, [("phone_signin", ({"ok": True, "sealed": "AAAA-bbbb_CCCC"},))])
         with self.assertRaises(OSError):  # single use: endpoint is gone
             await asyncio.open_connection(*self.addr)
 
+    async def test_code_is_used_up_before_the_reply_is_written(self):
+        status, _, finish = await self.p._pair({"code": self.info["code"], "sealed": "AAAA"})
+        self.assertEqual((status, finish), (200, True))
+        self.assertEqual(self.p._pair_code, "")
+        status, _, _ = await self.p._pair({"code": self.info["code"], "sealed": "AAAA"})
+        self.assertEqual(status, 410)
+
     async def test_expired_code_rejected(self):
         self.p._pair_expires = 0
-        status, out = await self.post_pair({"code": self.info["code"], "token": "late"})
+        status, out = await self.post_pair({"code": self.info["code"], "sealed": "bGF0ZQ"})
         self.assertEqual(status, 410)
         self.assertEqual(self.p.settings["musicUserToken"], "")
 
-    async def test_missing_token_rejected(self):
-        status, _ = await self.post_pair({"code": self.info["code"], "token": ""})
-        self.assertEqual(status, 400)
+    async def test_missing_or_plaintext_token_rejected(self):
+        for payload in ({"sealed": ""}, {"token": "plain-user-token"}, {"sealed": "not base64url!"},
+                        {"sealed": "A" * (main.MAX_SEALED_CHARS + 1)}):
+            status, _ = await self.post_pair({"code": self.info["code"], **payload})
+            self.assertEqual(status, 400, payload)
+        self.assertEqual(self.p.settings["musicUserToken"], "")
+        self.assertEqual(EMITTED, [])
 
     async def test_oversized_body_rejected(self):
         status, _ = await self.request(

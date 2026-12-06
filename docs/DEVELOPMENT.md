@@ -44,11 +44,13 @@ needs two things:
    and sign in. The phone hands the sign-in back to the Deck and the QR code closes.
 
    How it stays safe: the Deck listens only on your local network, only for 5 minutes, and only
-   for one sign-in with a random one-time code from the QR code. Tokens travel in the URL fragment,
-   which browsers never send to a web server, and the phone page only talks to a private
-   (home-network) address.
+   for one sign-in with a random one-time code from the QR code. The QR code also carries a
+   one-time encryption key: the phone encrypts Apple's token with it before sending it to the
+   Deck, so the token never crosses the network in the clear, and only the Deck's UI can read
+   it. Everything travels in the URL fragment, which browsers never send to a web server, and
+   the phone page only talks to a private (home-network) address.
 
-   The phone page is `site/signin/index.html`, published by GitHub Pages at
+   The phone page is `site/signin/index.html` and `signin.js`, published by GitHub Pages at
    `https://krozgrov.github.io/decky-sidetracks/signin/`. You can host the page on any HTTPS site instead and set
    `signinPageUrl` in the plugin's `settings.json`.
 

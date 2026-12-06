@@ -103,9 +103,12 @@ export interface PhoneSignin {
 export const startPhoneSignin = callable<[], PhoneSignin>("start_phone_signin");
 export const cancelPhoneSignin = callable<[], boolean>("cancel_phone_signin");
 
-/** The link inside the QR code. Everything is in the fragment, which browsers never send to the web server. */
-export function phoneSigninUrl(pageUrl: string, s: PhoneSignin, developerToken: string): string {
-  const hash = new URLSearchParams({ deck: s.deckUrl, code: s.code, dt: developerToken });
+/**
+ * The link inside the QR code. Everything is in the fragment, which browsers never send to the
+ * web server. `key` encrypts the token on its way back (see lib/pairing.ts).
+ */
+export function phoneSigninUrl(pageUrl: string, s: PhoneSignin, developerToken: string, key: string): string {
+  const hash = new URLSearchParams({ deck: s.deckUrl, code: s.code, dt: developerToken, k: key });
   return `${pageUrl.split("#")[0]}#${hash}`;
 }
 

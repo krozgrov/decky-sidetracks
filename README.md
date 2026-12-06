@@ -93,7 +93,7 @@ To see your own library, open **Settings** in SideTracks and choose **Sign in wi
 4. The Deck says **Signed in ✅** and the QR code closes.
 
 The QR code only works for 5 minutes, and only once. Your sign-in goes straight from your phone to
-your Deck over your home network.
+your Deck over your home network, encrypted with a one-time key from the QR code.
 
 ## Full-length songs
 
