@@ -15,8 +15,8 @@ Dependabot uses `chore(deps)` and `chore(actions)`.
 Bump `version` in package.json in a PR (e.g. `chore: release v0.2.0`) and merge it. The Build
 workflow on `main` sees a version with no release yet, creates tag `vX.Y.Z` and publishes a
 GitHub Release with `decky-sidetracks.zip`. Releases are immutable. Releases only come from `main`: pushing a tag
-starts nothing, a ruleset stops `v*` tags being moved or deleted, and the release job refuses a
-tag that already points at another commit.
+starts nothing, a ruleset stops `v*` tags being moved or deleted, and the release job creates
+the tag itself at the commit it built and refuses to publish if the tag points anywhere else.
 
 ## Decky platform rules
 Read `docs/DECKY_PLATFORM_NOTES.md` before changing networking, the backend or playback.
