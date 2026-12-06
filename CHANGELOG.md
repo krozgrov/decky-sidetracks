@@ -3,6 +3,11 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.5.6 – Changelog
+
+- **Changed**: Notes for every release are now in the changelog; the README shows
+  the latest two. The plugin itself is unchanged from v0.5.5.
+
 ## v0.5.5 – Charts load again
 
 - **Fixed**: Top Songs and the podcast charts failed to load ("HTTP 502") because Apple moved its
