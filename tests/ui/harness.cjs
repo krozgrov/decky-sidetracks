@@ -73,7 +73,7 @@ function fixtureFor(url, headers = {}) {
   if (u.host === "itunes.apple.com" && u.pathname === "/lookup") {
     return json(u.searchParams.get("entity") === "podcast" ? "lookup.json" : "song-lookup.json");
   }
-  if (u.host === "rss.applemarketingtools.com") {
+  if (u.host === "rss.marketingtools.apple.com") {
     return json(u.pathname.includes("/music/most-played/") ? "top-songs.json" : "top-chart.json");
   }
   if (u.host === "feeds.example.com") {
@@ -383,7 +383,7 @@ const scenarios = {
     await ctx.page.getByText("Episode 1: Origins & More").click();
     await ctx.page.getByText("intranet.example.com points at your local network, so SideTracks won't open it.").waitFor();
     await ctx.page.waitForTimeout(500); // give any stray request time to show up
-    if (ctx.hits.proxy.some((u) => !/^https:\/\/(itunes\.apple\.com|rss\.applemarketingtools\.com|feeds\.example\.com)\//.test(u))) {
+    if (ctx.hits.proxy.some((u) => !/^https:\/\/(itunes\.apple\.com|rss\.marketingtools\.apple\.com|feeds\.example\.com)\//.test(u))) {
       throw new Error(`proxied a request it shouldn't have: ${ctx.hits.proxy.join(", ")}`);
     }
     return ctx;
