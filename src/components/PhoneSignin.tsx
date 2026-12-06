@@ -38,21 +38,32 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60))
 interface Props {
   url: string;
   expiresIn: number;
-  onSignedIn: () => void;
+  /** Decrypts the sealed token the phone sent (lib/pairing.ts). */
+  open: (sealed: string) => Promise<string>;
+  onSignedIn: (token: string) => Promise<void>;
   closeModal?: () => void;
 }
 
 /** Full-screen modal: a large QR code is far easier for a phone to scan than one in the side menu. */
-export function PhoneSigninModal({ url, expiresIn, onSignedIn, closeModal }: Props) {
+export function PhoneSigninModal({ url, expiresIn, open, onSignedIn, closeModal }: Props) {
   const [left, setLeft] = useState(expiresIn);
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState("");
 
   useEffect(() => {
-    const listener = addEventListener<[{ ok: boolean }]>("phone_signin", (r) => {
-      if (!r?.ok) return;
-      setDone(true);
-      onSignedIn();
-      setTimeout(() => closeModal?.(), 1500);
+    const listener = addEventListener<[{ ok: boolean; sealed?: string }]>("phone_signin", async (r) => {
+      if (!r?.ok || !r.sealed) return;
+      try {
+        // The backend has already closed the one-time endpoint: a token that doesn't open
+        // means a forged or damaged sign-in, and the only way on is to start again.
+        const token = await open(r.sealed);
+        await onSignedIn(token);
+        setDone(true);
+        setTimeout(() => closeModal?.(), 1500);
+      } catch (e) {
+        console.warn("[sidetracks] phone sign-in couldn't be opened", e);
+        setFailed("Sign-in didn't finish. Close this and try again.");
+      }
     });
     const timer = setInterval(() => setLeft((s) => s - 1), 1000);
     return () => {
@@ -65,12 +76,16 @@ export function PhoneSigninModal({ url, expiresIn, onSignedIn, closeModal }: Pro
     if (!done) cancelPhoneSignin().catch(() => undefined);
     closeModal?.();
   };
-  const expired = left <= 0 && !done;
+  const expired = left <= 0 && !done && !failed;
 
   return (
     <ModalRoot closeModal={close} onCancel={close}>
       <div style={{ display: "flex", gap: 24, alignItems: "center", padding: 8 }}>
-        {expired ? (
+        {failed ? (
+          <div style={{ width: 320, textAlign: "center" }} data-testid="signin-failed">
+            {failed}
+          </div>
+        ) : expired ? (
           <div style={{ width: 320, textAlign: "center" }}>Code expired. Close this and start again.</div>
         ) : done ? (
           <div style={{ width: 320, textAlign: "center", fontSize: 22 }}>Signed in ✅</div>
@@ -84,7 +99,7 @@ export function PhoneSigninModal({ url, expiresIn, onSignedIn, closeModal }: Pro
             <li>Scan the code with the phone's camera.</li>
             <li>Tap <b>Sign in with Apple Music</b> and sign in with your Apple Account.</li>
           </ol>
-          {!expired && !done ? (
+          {!expired && !done && !failed ? (
             <div style={{ opacity: 0.7 }} data-testid="signin-countdown">
               Waiting for your phone… code expires in {mmss(left)}
             </div>

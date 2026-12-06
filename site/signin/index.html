@@ -7,6 +7,9 @@
        "Unauthorized". strict-origin sends only the origin, never the path; the fragment with the
        code and tokens is never sent, and nothing is sent to the Deck's http:// address. -->
   <meta name="referrer" content="strict-origin">
+  <!-- Scripts only from this site and Apple's MusicKit CDN, no inline script, and network
+       requests only to Apple. GitHub Pages can't send headers, so this is the whole policy. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://*.apple.com; script-src 'self' https://js-cdn.music.apple.com; connect-src 'self' https://*.apple.com; img-src 'self' data: https://*.apple.com https://*.mzstatic.com; style-src 'self' 'unsafe-inline' https://*.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>SideTracks · Sign in with Apple Music</title>
   <link rel="icon" type="image/png" href="./sidetracks-icon.png">
   <link rel="apple-music-app-icon" sizes="120x120" href="./sidetracks-icon.png">
@@ -31,79 +34,10 @@
   <h1>SideTracks</h1>
   <p id="msg">Sign in with your Apple Account to see your Apple Music library on your Steam Deck.</p>
   <button id="go" disabled>Sign in with Apple Music</button>
-  <small>Your Apple password goes only to Apple. This page sends the resulting sign-in
-    token straight to your Deck over your home network.</small>
+  <small>Your Apple password goes only to Apple. This page encrypts the resulting sign-in
+    token with a key from your Deck's QR code and sends it straight to your Deck over your
+    home network.</small>
 <p style="opacity:.5;font-size:.8rem;margin-top:2rem">SideTracks is not affiliated with or endorsed by Apple.</p></main>
-<script>
-(() => {
-  // Everything arrives in the URL fragment, which browsers never send to this web server.
-  const params = new URLSearchParams(location.hash.slice(1));
-  history.replaceState(null, "", location.pathname);
-  const deck = params.get("deck") || "";
-  const code = params.get("code") || "";
-  const developerToken = params.get("dt") || "";
-  const msg = document.getElementById("msg");
-  const go = document.getElementById("go");
-  const fail = (text) => { msg.textContent = text; msg.className = "err"; go.disabled = true; };
-
-  // Only hand the token to a Deck on the local network (private IPv4 address).
-  // Returns the callback URL rebuilt from the validated numbers, never the raw input.
-  const localDeckCallback = (url) => {
-    try {
-      const u = new URL(url);
-      if (u.protocol !== "http:" || u.pathname !== "/" || u.search || u.hash || u.username || u.password) return null;
-      const m = u.hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-      if (!m) return null;
-      const ip = m.slice(1, 5).map(Number);
-      if (ip.some((n) => n > 255)) return null;
-      const [a, b] = ip;
-      if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) return null;
-      const port = u.port ? Number(u.port) : 80;
-      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-      return `http://${ip.join(".")}:${port}/callback`;
-    } catch { return null; }
-  };
-
-  if (!deck || !code || !developerToken) return fail("This link is incomplete. Scan the QR code on your Deck again.");
-  const callback = localDeckCallback(deck);
-  if (!callback) return fail("This link doesn't point to a Steam Deck on your home network.");
-  if (!/^[0-9a-f]{32}$/.test(code)) return fail("This link has an invalid code. Scan the QR code again.");
-
-  const backToDeck = (fragment) => {
-    location.href = `${callback}#${new URLSearchParams({ code, ...fragment })}`;
-  };
-
-  let music;
-  document.addEventListener("musickitloaded", async () => {
-    try {
-      music = await MusicKit.configure({ developerToken, app: { name: "SideTracks", build: "1.0" } });
-      go.disabled = false;
-    } catch (e) {
-      fail(`Apple rejected the developer token: ${e && e.message ? e.message : e}`);
-    }
-  });
-
-  go.addEventListener("click", async () => {
-    go.disabled = true;
-    msg.textContent = "Waiting for Apple…";
-    try {
-      const token = await music.authorize(); // opens Apple's sign-in window
-      if (!token) throw new Error("Apple didn't return a token");
-      msg.textContent = "Sending to your Deck…";
-      backToDeck({ token });
-    } catch (e) {
-      const text = e && e.message ? e.message : String(e);
-      fail(`Sign-in didn't finish: ${text}`);
-      go.disabled = false;
-    }
-  });
-
-  const s = document.createElement("script");
-  s.src = "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
-  s.async = true;
-  s.onerror = () => fail("Couldn't load Apple's MusicKit. Check your phone's internet connection.");
-  document.head.appendChild(s);
-})();
-</script>
+<script src="./signin.js"></script>
 </body>
 </html>

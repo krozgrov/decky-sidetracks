@@ -14,6 +14,7 @@ import {
   withTimeout,
 } from "../lib/backend";
 import { checkSignIn } from "../lib/library";
+import { newPairingKey, openSealedToken } from "../lib/pairing";
 import { FullLengthSongs } from "./FullLengthSongs";
 import { PhoneSigninModal } from "./PhoneSignin";
 import * as mk from "../lib/musickit";
@@ -130,17 +131,19 @@ export function SettingsTab() {
   const signInWithPhone = async () => {
     setBusy(true);
     try {
+      const key = newPairingKey();
       const session = await withTimeout(startPhoneSignin(), 10000, "Plugin backend");
-      const url = phoneSigninUrl(s?.signinPageUrl || DEFAULTS.signinPageUrl, session, dev);
+      const url = phoneSigninUrl(s?.signinPageUrl || DEFAULTS.signinPageUrl, session, dev, key);
       showModal(
         <PhoneSigninModal
           url={url}
           expiresIn={session.expiresIn}
-          onSignedIn={async () => {
-            const fresh = await getSettings();
-            setUserToken(fresh.musicUserToken);
+          open={(sealed) => openSealedToken(key, session.code, sealed)}
+          onSignedIn={async (token) => {
+            await setSetting("musicUserToken", token);
+            setUserToken(token);
             toaster.toast({ title: "Apple Music", body: "Signed in from your phone" });
-            await applyTokens(dev, fresh.musicUserToken);
+            void applyTokens(dev, token);
           }}
         />,
       );

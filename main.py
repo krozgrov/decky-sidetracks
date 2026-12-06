@@ -49,11 +49,15 @@ PRIVATE_KEYS = ("progress", "history")
 
 # ---------- phone sign-in (QR pairing) ----------
 # The Deck opens a short-lived HTTP endpoint on the local network. The phone's
-# sign-in page (HTTPS, see site/signin) runs Apple's MusicKit sign-in, then
-# navigates to http://<deck>/callback#code=..&token=.. ; that page posts the token
-# back to /pair on the same origin. One-time secret, single use, 5-minute expiry.
+# sign-in page (HTTPS, see site/signin) runs Apple's MusicKit sign-in, encrypts the
+# token with the AES-GCM key from the QR code (src/lib/pairing.ts), then navigates to
+# http://<deck>/callback#code=..&sealed=.. ; that page posts both back to /pair on the
+# same origin. The backend never sees the token: it checks the one-time code, then hands
+# the sealed token to the UI, which holds the key. Single use, 5-minute expiry.
 PAIRING_TTL_SECONDS = 300
 MAX_REQUEST_BYTES = 16 * 1024
+MAX_SEALED_CHARS = 12000
+BASE64URL = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 CALLBACK_PAGE = b"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -70,7 +74,7 @@ min-height:90vh;margin:0;text-align:center;padding:1rem}h1{font-size:1.4rem}.err
   if (p.get("error")) return fail(p.get("error"));
   try {
     const r = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: p.get("code") || "", token: p.get("token") || "" }) });
+      body: JSON.stringify({ code: p.get("code") || "", sealed: p.get("sealed") || "" }) });
     const j = await r.json();
     if (!r.ok || !j.ok) return fail(j.error || "The Deck refused this sign-in.");
     t.textContent = "Signed in! \u2705";
@@ -236,6 +240,7 @@ class Plugin:
     _pair_code: str = ""
     _pair_expires: float = 0.0
     _pair_timer: Any = None
+    _pair_sealed: str = ""
 
     # ---------- lifecycle ----------
     def _ensure(self):
@@ -428,8 +433,9 @@ class Plugin:
         finally:
             writer.close()
         if finish:
+            sealed, self._pair_sealed = self._pair_sealed, ""
             await self._stop_pairing()
-            await decky.emit("phone_signin", {"ok": True})
+            await decky.emit("phone_signin", {"ok": True, "sealed": sealed})
 
     async def _pair(self, data: dict[str, Any]) -> tuple[int, bytes, bool]:
         def reply(status: int, ok: bool, error: str = "") -> tuple[int, bytes, bool]:
@@ -439,12 +445,13 @@ class Plugin:
             return reply(410, False, "This sign-in code expired. Start again on the Deck.")
         if not _same(str(data.get("code", "")), self._pair_code):
             return reply(403, False, "Wrong sign-in code. Scan the QR code on the Deck again.")
-        token = str(data.get("token", "")).strip()
-        if not token or len(token) > 8192:
-            return reply(400, False, "Apple didn't return a sign-in token.")
-        self.settings["musicUserToken"] = token
-        self._save()
-        decky.logger.info("Phone sign-in completed")
+        sealed = str(data.get("sealed", ""))
+        if not sealed or len(sealed) > MAX_SEALED_CHARS or not set(sealed) <= BASE64URL:
+            return reply(400, False, "This sign-in page is out of date. Update SideTracks and scan again.")
+        # Used up before anything is written back, so a stalled reply can't leave it valid.
+        self._pair_code = ""
+        self._pair_sealed = sealed
+        decky.logger.info("Phone sign-in received")
         return reply(200, True)
 
     # ---------- diagnostics ----------

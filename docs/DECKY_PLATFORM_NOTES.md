@@ -105,20 +105,29 @@ every Apple request (`src/lib/apple.ts`).
 
 1. `start_phone_signin()` opens an asyncio HTTP endpoint on the Deck's LAN address (never
    `0.0.0.0`), on a random port, with a random 128-bit one-time code and a 5-minute expiry.
-2. The Deck shows a QR code for `<signinPageUrl>#deck=http://<ip>:<port>&code=<code>&dt=<developer token>`.
+2. The UI makes a fresh 256-bit AES-GCM key with Web Crypto (`src/lib/pairing.ts`; Steam's UI
+   at `https://steamloopback.host` is a secure context) and shows a QR code for
+   `<signinPageUrl>#deck=http://<ip>:<port>&code=<code>&dt=<developer token>&k=<key>`.
    The page is HTTPS (MusicKit sign-in needs a secure origin), so it is hosted on GitHub Pages.
-3. The phone page checks the Deck address is a private IPv4 address and the code is 32 hex
-   characters, runs `MusicKit.authorize()`, then navigates to
-   `http://<deck>/callback#code=..&token=..`. A top-level navigation from HTTPS to a local
+3. The phone page (`site/signin/signin.js`) checks the Deck address is a private IPv4 address,
+   the code is 32 hex characters and the key is there, runs `MusicKit.authorize()`, encrypts
+   the token with the key (random 12-byte IV, the code as additional data), then navigates to
+   `http://<deck>/callback#code=..&sealed=..`. A top-level navigation from HTTPS to a local
    HTTP address is allowed where a `fetch` would be blocked as mixed content.
 4. The Deck's `/callback` page posts the fragment to `/pair` on its own origin. The backend
-   compares the code in constant time, saves `musicUserToken`, closes the endpoint (single
-   use) and calls `decky.emit("phone_signin", {"ok": true})`; the modal listens with
-   `addEventListener` and closes.
+   compares the code in constant time, uses it up before writing any reply, closes the
+   endpoint (single use) and calls `decky.emit("phone_signin", {"ok": true, "sealed": ..})`.
+   It never sees the token and needs no crypto module.
+5. The modal decrypts the sealed token with the key it kept in memory and saves it with
+   `set_setting`. A token that doesn't decrypt (forged, damaged, or sealed for another
+   sign-in) is refused; the code is already used up, so the user starts again.
 
-Everything travels in URL fragments, which are never sent to a server, and both pages remove
-them from the address bar straight away. Tests: `PhoneSigninTests` in `tests/test_backend.py`
-and the two phone sign-in scenarios in the UI harness (a second browser plays the phone).
+The HTTP hop only ever carries the code and ciphertext. Everything travels in URL fragments,
+which are never sent to a server, and both pages remove them from the address bar straight
+away. The sign-in page's Content Security Policy allows scripts only from itself and Apple's
+MusicKit CDN, and network requests only to Apple. Tests: `PhoneSigninTests` in
+`tests/test_backend.py` and the three phone sign-in scenarios in the UI harness (a second
+browser plays the phone; the harness serves the Deck UI over `https://` like Steam does).
 
 ## 7b. Focus highlight in list rows
 
