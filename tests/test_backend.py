@@ -41,7 +41,9 @@ class FreshSettingsDir(unittest.TestCase):
     """Each test gets its own empty Decky settings directory."""
 
     def setUp(self):
-        decky.DECKY_PLUGIN_SETTINGS_DIR = tempfile.mkdtemp()
+        # In a folder of its own: the plugin looks beside it for its old settings folders.
+        decky.DECKY_PLUGIN_SETTINGS_DIR = os.path.join(tempfile.mkdtemp(), "decky-sidetracks")
+        os.mkdir(decky.DECKY_PLUGIN_SETTINGS_DIR)
         # Never look at the real home or /var/lib/flatpak of the machine running the tests.
         decky.DECKY_USER_HOME = tempfile.mkdtemp()
         main.FLATPAK_SYSTEM_DIR = os.path.join(decky.DECKY_USER_HOME, "flatpak-system")
@@ -490,6 +492,18 @@ class WidevineTests(FreshSettingsDir):
             _fake_cdm(os.path.join(self.brave, f"odd{i}"), version)
         self.assertIsNone(self.run_(self.p.widevine_status())["sourceVersion"])
 
+    def test_link_at_hint_temp_path_is_not_followed(self):
+        _fake_cdm(self.chrome, "4.10.3112.0")
+        target = os.path.join(self.home, "victim.txt")
+        with open(target, "w") as f:
+            f.write("untouched")
+        os.makedirs(self.folder)
+        os.symlink(target, os.path.join(self.folder, "latest-component-updated-widevine-cdm.tmp"))
+        self.assertTrue(self.run_(self.p.widevine_enable())["ok"])
+        with open(target) as f:
+            self.assertEqual(f.read(), "untouched")
+        self.assertEqual(self.hint(), {"Path": os.path.join(self.folder, "4.10.3112.0")})
+
     def test_links_inside_a_source_are_not_copied(self):
         src = _fake_cdm(self.chrome, "4.10.3112.0")
         os.symlink("/etc/passwd", os.path.join(src, "extra"))
@@ -537,6 +551,38 @@ class SettingsFileTests(FreshSettingsDir):
             json.dump({"musicUserToken": "kept"}, f)
         os.chmod(self.path(), os.stat(self.path()).st_mode | stat.S_IRGRP | stat.S_IROTH)  # as older versions saved it
         asyncio.run(main.Plugin().get_settings())
+        self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
+
+    def legacy(self, folder):
+        old = os.path.join(os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR), folder)
+        os.makedirs(old)
+        path = os.path.join(old, "settings.json")
+        with open(path, "w") as f:
+            json.dump({"musicUserToken": "old-copy"}, f)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IRGRP | stat.S_IROTH)  # as older versions saved it
+        return path
+
+    def test_legacy_copies_are_tightened_after_import(self):
+        old = self.legacy("decky-apple-music")
+        p = main.Plugin()
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "old-copy")
+        self.assertEqual(os.stat(old).st_mode & 0o777, 0o600)
+
+    def test_legacy_copies_are_tightened_even_when_current_exists(self):
+        old = self.legacy("decky-sidetrack")
+        asyncio.run(main.Plugin().set_setting("country", "gb"))
+        asyncio.run(main.Plugin().get_settings())
+        self.assertEqual(os.stat(old).st_mode & 0o777, 0o600)
+
+    def test_link_at_temp_path_is_not_followed(self):
+        target = os.path.join(decky.DECKY_USER_HOME, "victim.txt")
+        with open(target, "w") as f:
+            f.write("untouched")
+        os.symlink(target, self.path() + ".tmp")
+        self.assertTrue(asyncio.run(main.Plugin().set_setting("country", "gb")))
+        with open(target) as f:
+            self.assertEqual(f.read(), "untouched")
+        self.assertFalse(os.path.islink(self.path()))
         self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
 
 

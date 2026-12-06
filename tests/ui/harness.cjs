@@ -105,7 +105,9 @@ class Backend {
   constructor({ dead = false, settings = null, widevine = "none" } = {}) {
     this.dead = dead;
     this.home = fakeHome(widevine);
-    this.settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), "decky-settings-"));
+    // In a folder of its own: the backend looks beside it for the plugin's old settings folders.
+    this.settingsDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "decky-settings-")), "decky-sidetracks");
+    fs.mkdirSync(this.settingsDir);
     if (settings) fs.writeFileSync(path.join(this.settingsDir, "settings.json"), JSON.stringify(settings));
     this.pending = new Map();
     this.nextId = 1;
@@ -357,7 +359,7 @@ const scenarios = {
       .readFileSync(path.join(FIX, "feed.xml"), "utf8")
       .replace("https://media.example.com/history-ep-2.mp3", "http://192.168.1.1/admin.mp3")
       .replace("https://media.example.com/history-ep-1.mp3", "https://intranet.example.com/ep1.mp3")
-      .replaceAll("https://is1-ssl.mzstatic.com/test/600x600.jpg", "http://127.0.0.1:8080/art.png");
+      .replaceAll("https://is1-ssl.mzstatic.com/test/600x600.jpg", "https://intranet.example.com/art.png"); // public-looking name, private address
     const intranetShow = {
       collectionId: 9,
       title: "Intranet Show",
@@ -489,7 +491,7 @@ const scenarios = {
     await ph.goto(`${SIGNIN_PAGE}#${frag}`);
     if ((await ph.evaluate(() => location.hash)) !== "") throw new Error("phone page kept tokens in the URL");
     await ph.getByRole("button", { name: "Sign in with Apple Music" }).click();
-    await ph.getByText("Signed in! ✅").waitFor({ timeout: 15000 });
+    await ph.getByText("Sent to your Deck ✅").waitFor({ timeout: 15000 });
     await phone.close();
     if (phoneProblems.length) throw new Error(phoneProblems.join("\n"));
     // The hop to the Deck is plain HTTP: the token must only cross it encrypted.
@@ -533,7 +535,7 @@ const scenarios = {
     const phone = await browser.newContext();
     const ph = await phone.newPage();
     await ph.goto(`${frag.get("deck")}/callback#code=${frag.get("code")}&sealed=${forged}`);
-    await ph.getByText("Signed in! ✅").waitFor(); // the backend can't tell; the Deck UI can
+    await ph.getByText("Sent to your Deck ✅").waitFor(); // the backend can't tell; the Deck UI can
     await phone.close();
     await ctx.page.getByTestId("signin-failed").waitFor();
     if (ctx.backend.settingsFile().musicUserToken) throw new Error("forged token was saved");

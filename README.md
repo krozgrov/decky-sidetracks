@@ -94,7 +94,7 @@ To see your own library, open **Settings** in SideTracks and choose **Sign in wi
 1. A QR code appears on your Deck.
 2. Scan it with your phone's camera. Your phone must be on the same Wi-Fi as your Deck.
 3. Tap **Sign in with Apple Music** and sign in with your Apple Account.
-4. The Deck says **Signed in ✅** and the QR code closes.
+4. Your phone says **Sent to your Deck**, then the Deck says **Signed in ✅** and the QR code closes.
 
 The QR code only works for 5 minutes, and only once. Your sign-in goes straight from your phone to
 your Deck over your home network, encrypted with a one-time key from the QR code.

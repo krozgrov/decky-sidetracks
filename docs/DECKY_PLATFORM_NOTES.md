@@ -30,6 +30,9 @@ the Widevine library for full-length songs (section 7),
 using only `asyncio`, `socket`, `json`, `os`, `time`, `typing` (and `sys`/`platform` for
 diagnostics). Decky's own event loop is asyncio, which depends on `socket`, so both are always
 bundled. No `http.server`, `hmac` or `secrets`. `tests/test_backend.py` enforces the allowlist.
+Settings hold the Apple Music sign-in, so `settings.json` is owner-only (0600). On load the
+plugin also tightens copies left in the folders older versions used (`decky-sidetrack`,
+`decky-apple-music`).
 
 ## 2. The `decky` module
 
@@ -79,8 +82,10 @@ itself, so a hostile feed could aim them at the user's router or other home serv
   `asyncio`'s `getaddrinfo` and refuses it if any address is non-public (`main.py`, without
   the `ipaddress` module Decky's Python lacks). Feeds and podcast episodes use this. Previews
   come from Apple's catalog and only get `allowedUrl`, so they still play with the backend down.
-- Artwork, drawn as a CSS background, only gets `allowedUrl`. Its normalized `href` is used,
-  which can't contain a quote or line break, so it can't escape `url("…")`.
+- Artwork, drawn as a CSS background, gets `allowedUrl` and, unless the host is Apple's
+  `mzstatic.com`, `checkDestination` before it's drawn (`src/components/Artwork.tsx`); hosts that
+  passed recently are drawn at once. Its normalized `href` is used, which can't contain a quote
+  or line break, so it can't escape `url("…")`.
 
 What the plugin can't do: Decky's proxy follows redirects itself, and it and Steam's browser
 resolve names again after the check. A feed host that redirects to, or briefly re-resolves to
@@ -137,7 +142,9 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
   - Anything that can write Steam's profile can edit that marker, so only strict version names
     (digits and dots, such as `4.10.3112.0`) count from it, and each one only ever names
     `WidevineCdm/<version>`. A `WidevineCdm` that is a link is refused, removal never follows
-    links, and a source folder containing links isn't copied.
+    links, and a source folder containing links isn't copied. Files are written through a
+    fresh exclusive, no-follow create (`O_EXCL | O_NOFOLLOW`), so a link planted at a copy or
+    temporary path is replaced, never written through. `settings.json` is saved the same way.
   - A source library must be a plain file (not a link) owned by this user or root that no other
     user can modify. Nothing stronger is possible: Linux Widevine libraries carry no signature the
     plugin could check, and Chrome's and Brave's user folders are writable by the Deck user anyway.

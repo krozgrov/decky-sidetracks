@@ -84,8 +84,8 @@ min-height:90vh;margin:0;text-align:center;padding:1rem}h1{font-size:1.4rem}.err
       body: JSON.stringify({ code: p.get("code") || "", sealed: p.get("sealed") || "" }) });
     const j = await r.json();
     if (!r.ok || !j.ok) return fail(j.error || "The Deck refused this sign-in.");
-    t.textContent = "Signed in! \u2705";
-    m.textContent = "You can close this page and go back to your Steam Deck.";
+    t.textContent = "Sent to your Deck \u2705";
+    m.textContent = "Your Deck finishes signing in and closes the QR code. You can close this page.";
   } catch (e) { fail("Couldn't reach your Steam Deck. Is the phone on the same Wi-Fi?"); }
 })();
 </script></body></html>"""
@@ -267,6 +267,30 @@ def _widevine_sources() -> list[dict[str, str]]:
     return sorted(found, key=lambda c: _version_key(c["version"]), reverse=True)
 
 
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def _create_exclusive(path: str, perms: int) -> int:
+    """A brand-new file to write. Whatever is at `path` is removed first (a link is removed, not
+    followed), and anything that appears there in between makes the open fail, so a link planted
+    in Steam's profile or the settings folder can't redirect the write."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, perms)
+
+
+def _owner_only(path: str) -> None:
+    """Makes a regular file saved with looser permissions 0600. Leaves links alone."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if (st.st_mode & 0o170000) == 0o100000 and st.st_mode & 0o077:
+        os.chmod(path, 0o600)
+
+
 def _copy_tree(src: str, dst: str) -> None:
     """Copy a folder, keeping file modes (shutil may not be bundled). Refuses links inside it."""
     for root, dirs, files in os.walk(src):
@@ -278,10 +302,10 @@ def _copy_tree(src: str, dst: str) -> None:
         for name in files:
             source = os.path.join(root, name)
             dest = os.path.join(target, name)
-            with open(source, "rb") as fin, open(dest, "wb") as fout:
+            with open(source, "rb") as fin, os.fdopen(_create_exclusive(dest, 0o600), "wb") as fout:
                 while chunk := fin.read(1024 * 1024):
                     fout.write(chunk)
-            os.chmod(dest, os.stat(source).st_mode & 0o777)
+                os.fchmod(fout.fileno(), os.fstat(fin.fileno()).st_mode & 0o777)
 
 
 def _remove_tree(path: str) -> None:
@@ -317,7 +341,7 @@ def _our_versions(marker_path: str) -> set[str]:
 
 def _write_json(path: str, data: Any) -> None:
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with os.fdopen(_create_exclusive(tmp, 0o644), "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(tmp, path)
 
@@ -365,13 +389,15 @@ class Plugin:
             decky.logger.error(f"Failed to read settings: {e}")
         if self.settings.get("signinPageUrl") in OLD_SIGNIN_PAGE_URLS:
             self.settings["signinPageUrl"] = DEFAULT_SETTINGS["signinPageUrl"]
-        try:  # saved by an older version with the default (often world-readable) permissions
-            if os.stat(self.settings_path).st_mode & 0o077:
-                os.chmod(self.settings_path, 0o600)
-        except FileNotFoundError:
-            pass  # first run: nothing saved yet; _save() creates it owner-only
-        except OSError as e:
-            decky.logger.warning(f"Couldn't make settings owner-only: {e}")
+        # Older versions saved with the default (often world-readable) permissions, including the
+        # copies under the plugin's old names, which still hold the sign-in after an import.
+        parent = os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR)
+        legacy = [os.path.join(parent, folder, "settings.json") for folder in OLD_PLUGIN_FOLDERS]
+        for settings_file in (self.settings_path, *legacy):
+            try:
+                _owner_only(settings_file)
+            except OSError as e:
+                decky.logger.warning(f"Couldn't make {settings_file} owner-only: {e}")
 
     async def _main(self):
         self._ensure()
@@ -395,9 +421,7 @@ class Plugin:
         """Owner-only (0600): the file holds the Apple Music sign-in."""
         os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
         tmp = self.settings_path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            os.fchmod(f.fileno(), 0o600)  # if a .tmp was left over with other permissions
+        with os.fdopen(_create_exclusive(tmp, 0o600), "w", encoding="utf-8") as f:
             json.dump(self.settings, f)
         os.replace(tmp, self.settings_path)
 
