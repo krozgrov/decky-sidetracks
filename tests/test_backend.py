@@ -3,6 +3,7 @@ import ast
 import asyncio
 import json
 import os
+import stat
 import sys
 import tempfile
 import types
@@ -475,7 +476,8 @@ class WidevineTests(FreshSettingsDir):
 
     def test_untrusted_libraries_are_not_sources(self):
         world = _fake_cdm(os.path.join(self.brave, "4.10.9000.0"), "4.10.9000.0")
-        os.chmod(os.path.join(world, "_platform_specific", "linux_x64", "libwidevinecdm.so"), 0o666)  # noqa: S103 - the case under test
+        lib = os.path.join(world, "_platform_specific", "linux_x64", "libwidevinecdm.so")
+        os.chmod(lib, os.stat(lib).st_mode | stat.S_IWOTH)  # noqa: S103 - deliberately unsafe: the case under test
         linked = _fake_cdm(os.path.join(self.brave, "4.10.8000.0"), "4.10.8000.0", library=False)
         real = _fake_cdm(os.path.join(self.home, "planted"), "4.10.8000.0")
         os.symlink(os.path.join(real, "_platform_specific", "linux_x64", "libwidevinecdm.so"),
@@ -533,7 +535,7 @@ class SettingsFileTests(FreshSettingsDir):
     def test_older_world_readable_file_is_tightened_on_load(self):
         with open(self.path(), "w") as f:
             json.dump({"musicUserToken": "kept"}, f)
-        os.chmod(self.path(), 0o644)
+        os.chmod(self.path(), os.stat(self.path()).st_mode | stat.S_IRGRP | stat.S_IROTH)  # as older versions saved it
         asyncio.run(main.Plugin().get_settings())
         self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
 

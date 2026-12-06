@@ -368,8 +368,10 @@ class Plugin:
         try:  # saved by an older version with the default (often world-readable) permissions
             if os.stat(self.settings_path).st_mode & 0o077:
                 os.chmod(self.settings_path, 0o600)
-        except OSError:
-            pass
+        except FileNotFoundError:
+            pass  # first run: nothing saved yet; _save() creates it owner-only
+        except OSError as e:
+            decky.logger.warning(f"Couldn't make settings owner-only: {e}")
 
     async def _main(self):
         self._ensure()
