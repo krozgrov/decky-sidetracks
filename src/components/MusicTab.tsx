@@ -1,7 +1,7 @@
 import { ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
-import { getSettings, searchSongs, Song, topSongs, withTimeout } from "../lib/backend";
+import { getMusicUserToken, getSettings, searchSongs, Song, topSongs, withTimeout } from "../lib/backend";
 import * as lib from "../lib/library";
 import * as mk from "../lib/musickit";
 import { developerToken } from "../lib/token";
@@ -126,10 +126,10 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [stack, setStack] = useState<View[]>([]);
 
   useEffect(() => {
-    withTimeout(getSettings())
-      .then((s) => {
+    withTimeout(Promise.all([getSettings(), getMusicUserToken()]))
+      .then(([s, user]) => {
         const dev = developerToken(s.musicDeveloperToken);
-        if (dev && s.musicUserToken?.trim()) setTokens({ developerToken: dev, userToken: s.musicUserToken.trim() });
+        if (dev && user.trim()) setTokens({ developerToken: dev, userToken: user.trim() });
       })
       .catch(() => undefined);
     if (cachedTop) return;

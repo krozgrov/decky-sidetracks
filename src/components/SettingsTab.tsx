@@ -5,9 +5,11 @@ import {
   checkAppleReachable,
   Diagnostics,
   getDiagnostics,
+  getMusicUserToken,
   getSettings,
   phoneSigninUrl,
   setCountry,
+  setMusicUserToken,
   setSetting,
   Settings,
   startPhoneSignin,
@@ -27,7 +29,6 @@ const DEFAULTS: Settings = {
   volume: 0.8,
   playbackRate: 1,
   musicDeveloperToken: "",
-  musicUserToken: "",
   widevineEnabled: false,
 };
 
@@ -37,9 +38,11 @@ const COUNTRIES = ["us", "ca", "gb", "au", "nz", "ie", "de", "fr", "es", "it", "
 
 export async function initMusicKitFromSettings(s: Settings): Promise<void> {
   const dev = developerToken(s.musicDeveloperToken);
-  if (!dev || !s.musicUserToken) return;
+  if (!dev) return;
+  const user = await getMusicUserToken();
+  if (!user) return;
   try {
-    await mk.configure(dev, s.musicUserToken);
+    await mk.configure(dev, user);
   } catch (e) {
     console.warn("[sidetracks] MusicKit init failed", e);
   }
@@ -58,9 +61,9 @@ export function SettingsTab() {
 
   useEffect(() => {
     withTimeout(getSettings(), 10000, "Plugin backend")
-      .then((v) => {
+      .then(async (v) => {
         setS(v);
-        setUserToken(v.musicUserToken);
+        setUserToken(await withTimeout(getMusicUserToken(), 10000, "Plugin backend"));
       })
       .catch((e) => {
         console.error("[sidetracks] get_settings failed", e);
@@ -140,7 +143,7 @@ export function SettingsTab() {
           expiresIn={session.expiresIn}
           open={(sealed) => openSealedToken(key, session.code, sealed)}
           onSignedIn={async (token) => {
-            await setSetting("musicUserToken", token);
+            if (!(await setMusicUserToken(token))) throw new Error("The Deck couldn't save the sign-in");
             setUserToken(token);
             toaster.toast({ title: "Apple Music", body: "Signed in from your phone" });
             void applyTokens(dev, token);
@@ -156,7 +159,7 @@ export function SettingsTab() {
 
   const disconnect = async () => {
     await mk.unauthorize().catch(() => undefined);
-    await setSetting("musicUserToken", "");
+    await setMusicUserToken("");
     setUserToken("");
   };
 

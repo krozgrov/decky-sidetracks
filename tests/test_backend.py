@@ -78,6 +78,8 @@ class DeckyProtocolTests(FreshSettingsDir):
             "get_diagnostics": [],
             "start_phone_signin": [],
             "cancel_phone_signin": [],
+            "get_music_user_token": [],
+            "set_music_user_token": ["token"],
             "check_host": ["127.0.0.1"],
             "widevine_status": [],
             "widevine_enable": [],
@@ -132,6 +134,7 @@ class PhoneSigninTests(FreshSettingsDir, unittest.IsolatedAsyncioTestCase):
         status, body = await self.request(b"GET /callback HTTP/1.1\r\nHost: deck\r\n\r\n")
         self.assertEqual(status, 200)
         self.assertIn(b"/pair", body)
+        self.assertIn(b"Finishing sign-in&hellip;", body)  # not a literal \u2026
 
     async def test_unknown_path_404(self):
         status, _ = await self.request(b"GET /settings.json HTTP/1.1\r\nHost: deck\r\n\r\n")
@@ -300,7 +303,8 @@ class RenameMigrationTests(unittest.TestCase):
         decky.DECKY_PLUGIN_SETTINGS_DIR = os.path.join(root, "decky-sidetracks")
         p = main.Plugin()
         s = asyncio.run(p.get_settings())
-        self.assertEqual(s["musicUserToken"], "kept")
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "kept")
+        self.assertNotIn("musicUserToken", s)
         self.assertEqual(len(s["subscriptions"]), 1)
         self.assertEqual(s["signinPageUrl"], main.DEFAULT_SETTINGS["signinPageUrl"])
         self.assertIn("decky-sidetracks", s["signinPageUrl"])
@@ -437,6 +441,101 @@ class WidevineTests(FreshSettingsDir):
         restarted = main.Plugin()
         self.run_(restarted._main())
         self.assertEqual(self.run_(restarted.widevine_status())["installedVersion"], "4.10.3112.0")
+
+    def write_marker(self, versions):
+        os.makedirs(self.folder, exist_ok=True)
+        with open(os.path.join(self.folder, ".sidetracks"), "w") as f:
+            json.dump({"versions": versions}, f)
+
+    def test_edited_marker_cannot_delete_outside_widevinecdm(self):
+        victim = os.path.join(self.home, "victim")
+        os.makedirs(victim)
+        open(os.path.join(victim, "keep.txt"), "w").close()
+        sibling = os.path.join(os.path.dirname(self.folder), "Default")
+        os.makedirs(sibling)
+        self.write_marker(["../../../../victim", "../Default", "/etc", "..", ".", "4.10", " 4.1", "٤.١", {"x": 1}])
+        self.assertTrue(self.run_(self.p.widevine_disable())["ok"])
+        self.assertTrue(os.path.isfile(os.path.join(victim, "keep.txt")))
+        self.assertTrue(os.path.isdir(sibling))
+
+    def test_marker_that_is_not_a_dict_is_ignored(self):
+        os.makedirs(self.folder)
+        with open(os.path.join(self.folder, ".sidetracks"), "w") as f:
+            json.dump(["../victim"], f)
+        self.assertTrue(self.run_(self.p.widevine_disable())["ok"])
+
+    def test_widevinecdm_link_is_refused(self):
+        _fake_cdm(self.chrome, "4.10.3112.0")
+        elsewhere = os.path.join(self.home, "elsewhere")
+        os.makedirs(elsewhere)
+        os.symlink(elsewhere, os.path.join(self.profile, "WidevineCdm"))
+        self.assertFalse(self.run_(self.p.widevine_enable())["ok"])
+        self.assertEqual(os.listdir(elsewhere), [])
+        self.assertFalse(self.run_(self.p.widevine_disable())["ok"])
+
+    def test_untrusted_libraries_are_not_sources(self):
+        world = _fake_cdm(os.path.join(self.brave, "4.10.9000.0"), "4.10.9000.0")
+        os.chmod(os.path.join(world, "_platform_specific", "linux_x64", "libwidevinecdm.so"), 0o666)  # noqa: S103 - the case under test
+        linked = _fake_cdm(os.path.join(self.brave, "4.10.8000.0"), "4.10.8000.0", library=False)
+        real = _fake_cdm(os.path.join(self.home, "planted"), "4.10.8000.0")
+        os.symlink(os.path.join(real, "_platform_specific", "linux_x64", "libwidevinecdm.so"),
+                   os.path.join(linked, "_platform_specific", "linux_x64", "libwidevinecdm.so"))
+        _fake_cdm(os.path.join(self.brave, "4.10.4000.0"), "4.10.4000.0")
+        self.assertEqual(self.run_(self.p.widevine_status())["sourceVersion"], "4.10.4000.0")
+
+    def test_odd_manifest_versions_are_not_sources(self):
+        for i, version in enumerate(["../4.10.1.0", "4.10.1.0/..", "4", "4.10.1.0 ", "+4.10.1.0", "4.1٠.1.0"]):
+            _fake_cdm(os.path.join(self.brave, f"odd{i}"), version)
+        self.assertIsNone(self.run_(self.p.widevine_status())["sourceVersion"])
+
+    def test_links_inside_a_source_are_not_copied(self):
+        src = _fake_cdm(self.chrome, "4.10.3112.0")
+        os.symlink("/etc/passwd", os.path.join(src, "extra"))
+        result = self.run_(self.p.widevine_enable())
+        self.assertFalse(result["ok"])
+        self.assertIn("link", result["error"])
+
+
+class MusicUserTokenTests(FreshSettingsDir):
+    """The Apple Music sign-in has its own calls and stays out of the general settings."""
+
+    def test_token_kept_apart_from_settings(self):
+        p = main.Plugin()
+        self.assertTrue(asyncio.run(p.set_music_user_token("  user-token  ")))
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "user-token")
+        self.assertNotIn("musicUserToken", asyncio.run(p.get_settings()))
+        self.assertFalse(asyncio.run(p.set_setting("musicUserToken", "sneaky")))
+        self.assertEqual(asyncio.run(main.Plugin().get_music_user_token()), "user-token")
+
+    def test_sign_out_and_bad_values(self):
+        p = main.Plugin()
+        asyncio.run(p.set_music_user_token("t"))
+        self.assertTrue(asyncio.run(p.set_music_user_token("")))
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "")
+        self.assertFalse(asyncio.run(p.set_music_user_token(123)))
+        self.assertFalse(asyncio.run(p.set_music_user_token("x" * (main.MAX_TOKEN_CHARS + 1))))
+
+
+class SettingsFileTests(FreshSettingsDir):
+    """The settings file holds the Apple Music sign-in, so only its owner may read it."""
+
+    def path(self):
+        return os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
+
+    def test_saved_owner_only(self):
+        old = os.umask(0o022)
+        try:
+            asyncio.run(main.Plugin().set_setting("country", "gb"))
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
+
+    def test_older_world_readable_file_is_tightened_on_load(self):
+        with open(self.path(), "w") as f:
+            json.dump({"musicUserToken": "kept"}, f)
+        os.chmod(self.path(), 0o644)
+        asyncio.run(main.Plugin().get_settings())
+        self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
 
 
 class EarlyCallTests(FreshSettingsDir):

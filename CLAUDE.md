@@ -27,6 +27,8 @@ In short:
   every UI call hang. `tests/test_backend.py` enforces an import allowlist.
 - Only names from Decky's `decky` module exist, e.g. `decky.DECKY_PLUGIN_SETTINGS_DIR`.
 - Web requests go through `fetchNoCors` from `@decky/api` (`src/lib/apple.ts`), never Python.
+  Exception: Apple Music API calls that carry the sign-in use plain `fetch` (`src/lib/library.ts`),
+  because Decky's proxy logs request headers at debug level.
 - Keep `dist/index.js` a single file: no dynamic `import()`.
 
 ## Checks before opening a PR

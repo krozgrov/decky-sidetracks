@@ -51,7 +51,14 @@ Only names defined in `decky_loader/plugin/imports/decky.py` exist, for example
 `fetchNoCors(url, init)` from `@decky/api` sends the request through Decky's own backend
 (`/fetch` route, aiohttp with certifi). It avoids CORS and certificate problems and needs
 no Python in the plugin. Headers are passed as a plain object. This plugin uses it for
-every Apple request (`src/lib/apple.ts`).
+Apple's public catalog and for podcast feeds (`src/lib/apple.ts`).
+
+The one exception is the signed-in Apple Music API (`src/lib/library.ts`). Decky's proxy logs
+the final request headers at debug level, which would write the developer token and the Music
+User Token into Decky's logs. Apple's API answers cross-origin requests with
+`Access-Control-Allow-Origin: *` and allows the `Authorization` and `Music-User-Token`
+headers (MusicKit JS depends on it), so these requests use plain `fetch` from Steam's browser,
+with no cookies or referrer.
 
 Decky 3.3.1 streams the response body to the UI, and an `AbortSignal` in `init` reaches the
 underlying `fetch`. So `apple.ts` reads bodies in chunks with a byte cap (20 MB for feeds,
@@ -127,6 +134,13 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
     library is copied (Settings offers **Update Widevine**).
   - `main.py` does the copy with `os` only (`widevine_*` methods), records what it copied in
     `WidevineCdm/.sidetracks` and only ever removes its own copies.
+  - Anything that can write Steam's profile can edit that marker, so only strict version names
+    (digits and dots, such as `4.10.3112.0`) count from it, and each one only ever names
+    `WidevineCdm/<version>`. A `WidevineCdm` that is a link is refused, removal never follows
+    links, and a source folder containing links isn't copied.
+  - A source library must be a plain file (not a link) owned by this user or root that no other
+    user can modify. Nothing stronger is possible: Linux Widevine libraries carry no signature the
+    plugin could check, and Chrome's and Brave's user folders are writable by the Deck user anyway.
 
   30-second previews and podcasts are plain audio files and need neither an account nor DRM.
 
