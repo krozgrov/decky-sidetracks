@@ -3,7 +3,7 @@
  * context, so audio keeps playing after the Quick Access Menu is closed and
  * while a game runs.
  */
-import { getExternalResourceURL } from "@decky/api";
+import { getExternalResourceURL, toaster } from "@decky/api";
 import { formatArtwork } from "./artwork";
 import { saveProgress, setSetting } from "./backend";
 import * as mk from "./musickit";
@@ -47,6 +47,8 @@ class Player {
   private listeners = new Set<Listener>();
   private lastSaved = 0;
   private mkBound = false;
+  /** Songs in a row MusicKit couldn't play, so a queue of them doesn't skip forever. */
+  private mkFailures = 0;
   private proxied = false;
   /** Up-next list for previews; podcasts skip within the episode instead. */
   private queue: Track[] = [];
@@ -141,6 +143,7 @@ class Player {
     music.addEventListener("playbackStateDidChange", () => {
       if (this.state.track?.source !== "applemusic") return;
       const s = music.playbackState;
+      if (s === MK.PlaybackStates.playing) this.mkFailures = 0;
       this.set({
         playing: s === MK.PlaybackStates.playing,
         buffering: s === MK.PlaybackStates.loading || s === MK.PlaybackStates.waiting,
@@ -164,9 +167,43 @@ class Player {
         },
       });
     });
-    music.addEventListener("mediaPlaybackError", (e: { message?: string }) =>
-      this.set({ error: e?.message ?? "Apple Music playback failed (DRM may be unsupported)" }),
-    );
+    music.addEventListener("mediaPlaybackError", (e: unknown) => {
+      if (this.state.track?.source === "applemusic") this.musicKitFailed(e);
+    });
+  }
+
+  /**
+   * A song MusicKit can't play (explicit content refused, not in the catalog, …): say why and
+   * move on to the next song in the queue instead of stopping there.
+   */
+  /** Counts each song start we ask MusicKit for, so one failure is handled once. */
+  private mkAttempt = 0;
+  private handledFailure = "";
+
+  private currentMusicKitId(): string | undefined {
+    const q = mk.get()?.queue;
+    return q?.currentItem?.id ?? q?.items?.[q?.position]?.id;
+  }
+
+  private musicKitFailed(e: unknown) {
+    const music = mk.get();
+    // The same failure can arrive both as an event and as a rejected promise: act once.
+    const key = `${this.mkAttempt}:${this.currentMusicKitId() ?? ""}`;
+    if (key === this.handledFailure) return;
+    this.handledFailure = key;
+    const message = mk.describeError(e, this.state.track?.title ?? "This song");
+    const length: number = music?.queue?.length ?? music?.queue?.items?.length ?? 0;
+    const position: number = music?.queue?.position ?? -1;
+    const hasNext = position >= 0 && (position < length - 1 || (this.state.repeat === "all" && length > 1));
+    this.mkFailures++;
+    if (music && hasNext && this.mkFailures < length) {
+      toaster.toast({ title: "Skipped a song", body: message });
+      this.set({ error: null, buffering: true });
+      this.mkAttempt++;
+      Promise.resolve(music.skipToNextItem()).catch((err: unknown) => this.musicKitFailed(err));
+      return;
+    }
+    this.set({ buffering: false, playing: false, error: message });
   }
 
   /** Play a list of HTTP streams in order, starting at `index`. */
@@ -301,10 +338,16 @@ class Player {
     const item = items[index];
     if (!item) return Promise.resolve();
     return this.startAppleMusic(item, () =>
-      mk.playSongs(
-        items.map((i) => i.id),
-        index,
-      ),
+      mk
+        .playSongs(
+          items.map((i) => i.id),
+          index,
+        )
+        .then(({ skipped }) => {
+          if (!skipped) return;
+          const body = skipped === 1 ? "1 song isn't available on Apple Music." : `${skipped} songs aren't available on Apple Music.`;
+          toaster.toast({ title: "Skipped songs", body });
+        }),
     );
   }
 
@@ -313,6 +356,8 @@ class Player {
     this.queue = [];
     this.queueIndex = -1;
     this.unshuffled = null;
+    this.mkFailures = 0;
+    this.mkAttempt++;
     this.bindMusicKit();
     this.set({
       track: { id: item.id, source: "applemusic", title: item.title, subtitle: item.subtitle, artwork: item.artwork },
@@ -327,7 +372,9 @@ class Player {
       await play();
       this.applyMusicKitModes();
     } catch (e) {
-      this.set({ buffering: false, playing: false, error: String(e) });
+      // Skip on only when MusicKit holds the new queue; otherwise it would play the old one.
+      if (this.currentMusicKitId() === item.id) this.musicKitFailed(e);
+      else this.set({ buffering: false, playing: false, error: mk.describeError(e, item.title) });
     }
   }
 

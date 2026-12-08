@@ -63,21 +63,40 @@ const FAKE_DECK_MUSICKIT = `
     playbackState: 0,
     currentPlaybackTime: 0,
     currentPlaybackDuration: 0,
-    queue: { position: -1, items: [] },
+    queue: { position: -1, items: [], length: 0 },
     nowPlayingItem: null,
+    restrictedEnabled: true, // as if an old value were left in Steam's browser storage
     repeatMode: 0,
     shuffleMode: 0,
     addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
     async setQueue(o) {
       window.__mkQueues.push(o);
-      this.queue = { position: o.startWith || 0, items: o.songs || [o.song || o.playlist || o.album] };
+      const ids = o.songs || [o.song || o.playlist || o.album];
+      // Like MusicKit: an id the catalog can't resolve fails the whole queue.
+      const missing = ids.filter((id) => window.__mkMissing.includes(id));
+      if (missing.length) {
+        const e = new Error("One or more items could not be resolved: " + missing.join(", "));
+        e.errorCode = "NOT_FOUND";
+        e.data = missing.map((id) => ({ id }));
+        throw e;
+      }
+      const items = ids.map((id) => ({ id }));
+      this.queue = { position: o.startWith || 0, items, length: items.length };
       this._go();
     },
     _go() {
-      const id = this.queue.items[this.queue.position];
+      const id = this.queue.items[this.queue.position].id;
       this.nowPlayingItem = { id, title: titles[id] || "Item " + id, artistName: "Library Artist" };
-      this.playbackState = 2;
       fire("nowPlayingItemDidChange");
+      if (window.__mkRestricted.includes(id)) {
+        // Like Apple's playback server refusing an explicit song (failure 3082).
+        this.playbackState = 0;
+        on.mediaPlaybackError?.forEach((f) =>
+          f({ errorCode: "CONTENT_RESTRICTED", message: "To play this item, remove the explicit content restriction." }),
+        );
+        return;
+      }
+      this.playbackState = 2;
       fire("playbackStateDidChange");
     },
     async changeToMediaAtIndex(i) { this.queue.position = i; this._go(); },
@@ -90,6 +109,8 @@ const FAKE_DECK_MUSICKIT = `
     play() {}, pause() {}, stop() {}, seekToTime() {},
   };
   window.__mkQueues = [];
+  window.__mkMissing = [];
+  window.__mkRestricted = [];
   window.__mk = music;
   window.MusicKit = {
     version: "harness",
@@ -514,6 +535,8 @@ const scenarios = {
       musicKit: true,
     });
     await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    // MusicKit's leftover explicit-content flag is cleared, so explicit songs aren't held back.
+    if (await ctx.page.evaluate(() => window.__mk.restrictedEnabled)) throw new Error("explicit restriction not cleared");
     await tab(ctx.page, "Music");
     await ctx.page.getByRole("button", { name: "Playlists" }).click();
     await ctx.page.getByText("Road Trip").click();
@@ -545,6 +568,33 @@ const scenarios = {
     await ctx.page.getByRole("button", { name: "Repeat one" }).click();
     await ctx.page.getByRole("button", { name: "Shuffle on" }).click();
     if (JSON.stringify(await modes()) !== "[0,0]") throw new Error(`modes not turned off: ${await modes()}`);
+    // A song Apple refuses to play is skipped, with a message, instead of stalling the playlist.
+    await ctx.page.evaluate(() => (window.__mkRestricted = ["901"]));
+    await ctx.page.getByText("Highway Song", { exact: true }).last().click();
+    await np.getByText("Exit Ramp").waitFor();
+    const toasts = await ctx.page.evaluate(() => window.__toasts.map((t) => t.body).join(" | "));
+    if (!/wouldn't play “Highway Song” because it's marked explicit/.test(toasts)) throw new Error(`no skip message: ${toasts}`);
+    if (await np.getByText(/explicit/).count()) throw new Error("error left on screen after skipping");
+    // A song Apple can't find is left out of the queue; the rest still plays.
+    await ctx.page.evaluate(() => {
+      window.__mkRestricted = [];
+      window.__mkMissing = ["901"];
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await np.getByText("Exit Ramp").waitFor();
+    queues = await ctx.page.evaluate(() => window.__mkQueues);
+    const last = queues[queues.length - 1];
+    if (JSON.stringify(last.songs) !== JSON.stringify(["902"]) || last.startWith !== 0) {
+      throw new Error(`missing song not dropped: ${JSON.stringify(last)}`);
+    }
+    await ctx.page.waitForFunction(() => window.__toasts.some((t) => /1 song isn't available/.test(t.body)));
+    // When every song fails, the reason stays on screen.
+    await ctx.page.evaluate(() => {
+      window.__mkMissing = [];
+      window.__mkRestricted = ["901", "902"];
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await np.getByText(/“Exit Ramp” because it's marked explicit/).waitFor();
     return ctx;
   },
 

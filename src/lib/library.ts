@@ -81,7 +81,9 @@ function toItem(r: any, kind: LibraryKind): LibraryItem {
     title: a.name ?? "",
     subtitle,
     artwork: formatArtwork(a.artwork ?? catalog?.artwork),
-    catalogId: a.playParams?.catalogId ?? (r.type === "songs" ? r.id : undefined),
+    // The catalog relationship has the song's current id; playParams can hold an older one.
+    catalogId:
+      r.relationships?.catalog?.data?.[0]?.id ?? a.playParams?.catalogId ?? (r.type === "songs" ? r.id : undefined),
     previewUrl: a.previews?.[0]?.url ?? catalog?.previews?.[0]?.url,
     duration: a.durationInMillis ? Math.round(a.durationInMillis / 1000) : undefined,
   };
