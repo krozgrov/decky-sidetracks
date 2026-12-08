@@ -64,6 +64,16 @@ export async function configure(developerToken: string, musicUserToken?: string)
       /* read-only in some builds; authorize() is then required */
     }
   }
+  // Phone sign-in hands over only the token, so MusicKit here never hears Apple's answer about
+  // explicit content and may go on an old or guessed value. While it thinks explicit content is
+  // restricted it asks Apple's catalog for clean songs only, so explicit songs in a playlist
+  // "could not be resolved". Apple's playback server still enforces a real restriction on the
+  // account (CONTENT_RESTRICTED), so clearing the local flag doesn't bypass anything.
+  try {
+    instance.restrictedEnabled = false;
+  } catch {
+    /* older builds: nothing to clear */
+  }
   return instance;
 }
 
@@ -125,12 +135,61 @@ export async function playItem(item: CatalogItem): Promise<void> {
  * Queue catalog songs in order and start at `index`, so next, previous and the end of a
  * song move through the list (a playlist or album) instead of stopping after one song.
  */
-export async function playSongs(ids: string[], index: number): Promise<void> {
+export async function playSongs(ids: string[], index: number): Promise<{ skipped: number }> {
   if (!instance) throw new Error("MusicKit is not configured");
-  await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
+  let skipped = 0;
+  try {
+    await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
+  } catch (e) {
+    // One song Apple can't find (removed, or not sold in this country) fails the whole queue.
+    // Leave those out and queue the rest, starting from the chosen song or the next one.
+    const missing = new Set(unresolvedIds(e));
+    const keep = ids.filter((id) => !missing.has(id));
+    if (!missing.size || !keep.length) throw e;
+    skipped = ids.length - keep.length;
+    const next = ids.slice(index).find((id) => !missing.has(id));
+    index = next ? keep.indexOf(next) : 0;
+    ids = keep;
+    await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
+  }
   // If this MusicKit build ignores startWith, move to the chosen song ourselves.
   const pos = instance.queue?.position;
   if (index > 0 && typeof pos === "number" && pos !== index) await instance.changeToMediaAtIndex(index);
+  return { skipped };
+}
+
+/** The song ids in MusicKit's "One or more items could not be resolved: 1, 2" error. */
+export function unresolvedIds(e: any): string[] {
+  if (errorCode(e) !== "NOT_FOUND") return [];
+  if (Array.isArray(e?.data)) return e.data.map((d: any) => String(d?.id)).filter(Boolean);
+  const text = String(e?.message ?? e ?? "");
+  const at = text.indexOf("resolved:");
+  return at < 0 ? [] : (text.slice(at).match(/\d+/g) ?? []);
+}
+
+/** MusicKit's reason for an error (MKError.errorCode), e.g. CONTENT_RESTRICTED. */
+export function errorCode(e: any): string {
+  const code = e?.errorCode ?? e?.reason;
+  if (typeof code === "string") return code;
+  const m = /^([A-Z_]{4,}):/.exec(String(e?.message ?? e ?? ""));
+  return m ? m[1] : "";
+}
+
+/** A short explanation of why a song didn't play. */
+export function describeError(e: any, title: string): string {
+  switch (errorCode(e)) {
+    case "CONTENT_RESTRICTED":
+      return `Apple Music wouldn't play “${title}” because it's marked explicit.`;
+    case "NOT_FOUND":
+    case "CONTENT_UNAVAILABLE":
+      return `“${title}” isn't available on Apple Music.`;
+    case "GEO_BLOCK":
+      return `“${title}” isn't available in your country.`;
+    default: {
+      const text = String(e?.description ?? e?.message ?? e ?? "");
+      return text || "Apple Music playback failed (DRM may be unsupported)";
+    }
+  }
 }
 
 export interface PlaybackCheck {
@@ -140,6 +199,8 @@ export interface PlaybackCheck {
   signedIn: boolean;
   /** Widevine DRM in this browser (needed for full tracks on Linux). */
   widevine: string;
+  /** Whether MusicKit here holds back explicit songs. */
+  explicit: string;
 }
 
 /** Asks the browser for Widevine the way MusicKit does for Apple Music's encrypted audio. */
@@ -185,5 +246,6 @@ export async function playbackCheck(): Promise<PlaybackCheck> {
     musicKit: instance ? `configured${version}` : window.MusicKit ? `loaded${version}, not configured` : "not loaded",
     signedIn: !!instance?.isAuthorized,
     widevine: await widevineSupport(),
+    explicit: !instance ? "unknown" : instance.restrictedEnabled ? "restricted" : "allowed",
   };
 }

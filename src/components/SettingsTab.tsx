@@ -251,6 +251,7 @@ export function SettingsTab() {
               <div style={{ color: playback.widevine.startsWith("available") ? undefined : "#ff6b6b" }}>
                 Widevine DRM: {playback.widevine}
               </div>
+              <div>Explicit songs: {playback.explicit}</div>
               <div style={{ opacity: 0.6 }}>Full-length songs need both. Otherwise songs play as 30-second previews.</div>
             </div>
           </PanelSectionRow>
