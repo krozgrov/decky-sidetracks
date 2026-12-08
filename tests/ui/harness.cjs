@@ -49,6 +49,59 @@ const FAKE_MUSICKIT = `
   document.dispatchEvent(new Event("musickitloaded"));
 `;
 
+// Stands in for Apple's MusicKit JS inside Steam: a signed-in instance with a real queue, so
+// full-length playback can be followed without Apple's servers or DRM.
+const FAKE_DECK_MUSICKIT = `
+(() => {
+  const titles = { 901: "Highway Song", 902: "Exit Ramp" };
+  const on = {};
+  const fire = (n) => (on[n] || []).forEach((f) => f({}));
+  const music = {
+    isAuthorized: true,
+    storefrontId: "us",
+    volume: 1,
+    playbackState: 0,
+    currentPlaybackTime: 0,
+    currentPlaybackDuration: 0,
+    queue: { position: -1, items: [] },
+    nowPlayingItem: null,
+    repeatMode: 0,
+    shuffleMode: 0,
+    addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
+    async setQueue(o) {
+      window.__mkQueues.push(o);
+      this.queue = { position: o.startWith || 0, items: o.songs || [o.song || o.playlist || o.album] };
+      this._go();
+    },
+    _go() {
+      const id = this.queue.items[this.queue.position];
+      this.nowPlayingItem = { id, title: titles[id] || "Item " + id, artistName: "Library Artist" };
+      this.playbackState = 2;
+      fire("nowPlayingItemDidChange");
+      fire("playbackStateDidChange");
+    },
+    async changeToMediaAtIndex(i) { this.queue.position = i; this._go(); },
+    async skipToNextItem() {
+      if (this.queue.position < this.queue.items.length - 1) { this.queue.position++; this._go(); }
+    },
+    async skipToPreviousItem() {
+      if (this.queue.position > 0) { this.queue.position--; this._go(); }
+    },
+    play() {}, pause() {}, stop() {}, seekToTime() {},
+  };
+  window.__mkQueues = [];
+  window.__mk = music;
+  window.MusicKit = {
+    version: "harness",
+    PlayerRepeatMode: { none: 0, one: 1, all: 2 },
+    PlayerShuffleMode: { off: 0, songs: 1 },
+    PlaybackStates: { none: 0, loading: 1, playing: 2, paused: 3, stopped: 4, ended: 5, waiting: 8 },
+    configure: async () => { window.__mkConfigured = true; return music; },
+  };
+  document.dispatchEvent(new Event("musickitloaded"));
+})();
+`;
+
 /** What Apple (and podcast hosts) would answer, keyed by the real URL. */
 function fixtureFor(url, headers = {}) {
   const u = new URL(url);
@@ -168,10 +221,12 @@ async function servePhoneSite(context) {
 
 async function startPlugin(
   browser,
-  { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null } = {},
+  { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null, musicKit = false } = {},
 ) {
   const backend = new Backend({ dead, settings, widevine });
   const page = await browser.newPage();
+  // Full-length playback: Steam's browser reports Widevine and MusicKit loads (faked).
+  if (musicKit) await page.addInitScript(() => (navigator.requestMediaKeySystemAccess = async () => ({})));
   const problems = [];
   const hits = { proxy: [], direct: [] };
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
@@ -222,7 +277,10 @@ async function startPlugin(
       return route.fulfill({ status: 404, headers: cors, body: "no fixture" });
     }
     if (u.host === "is1-ssl.mzstatic.com") return route.fulfill({ status: 204 }); // artwork
-    if (u.host === "js-cdn.music.apple.com") return route.abort(); // MusicKit: not available offline
+    if (u.host === "js-cdn.music.apple.com") {
+      if (musicKit) return route.fulfill({ contentType: "text/javascript", body: FAKE_DECK_MUSICKIT });
+      return route.abort(); // MusicKit: not available offline
+    }
     const fx = fixtureFor(url);
     if (fx && fx.contentType === "audio/wav") {
       hits.direct.push(url);
@@ -424,11 +482,69 @@ const scenarios = {
     if (!ctx.hits.direct.some((u) => u.includes("/v1/me/library/playlists"))) throw new Error("library not requested");
     const nowPlaying = await ctx.page.locator('section[data-panel="Now Playing"]').innerHTML();
     if (/\{[whcf]\}/.test(nowPlaying)) throw new Error("Now Playing artwork still has Apple's {w}x{h} template");
+    // The playlist is the queue: Next plays its second song.
+    await ctx.page.getByRole("button", { name: "Next" }).click();
+    await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Exit Ramp").waitFor();
+    await ctx.page.waitForFunction(() => {
+      const el = document.querySelector('section[data-panel="Now Playing"] .slider-label');
+      return el && /^0:0[1-9]/.test(el.textContent);
+    }, null, { timeout: 15000 });
+    if (!ctx.hits.direct.some((u) => u.includes("preview-902"))) throw new Error("Next did not play the playlist's second song");
+    // Repeat all: Next on the last song goes back to the first.
+    await ctx.page.getByRole("button", { name: "Repeat off" }).click();
+    await ctx.page.getByRole("button", { name: "Repeat all" }).waitFor();
+    await ctx.page.getByRole("button", { name: "Next" }).click();
+    await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
+    // Shuffle keeps the current song playing; turning it off again restores the order.
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle on" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).waitFor();
+    await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
     await ctx.page.getByRole("button", { name: "Recently Played" }).click();
     await ctx.page.getByText("Played Yesterday").waitFor();
     ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
+    return ctx;
+  },
+
+  async "music library: full-length playlist plays through and skips"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    await tab(ctx.page, "Music");
+    await ctx.page.getByRole("button", { name: "Playlists" }).click();
+    await ctx.page.getByText("Road Trip").click();
+    const np = ctx.page.locator('section[data-panel="Now Playing"]');
+    // Tapping the second song queues the whole playlist and starts there.
+    await ctx.page.getByText("Exit Ramp").click();
+    await np.getByText("Exit Ramp").waitFor();
+    let queues = await ctx.page.evaluate(() => window.__mkQueues);
+    const q = queues[queues.length - 1];
+    if (JSON.stringify(q.songs) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
+      throw new Error(`playlist not queued in MusicKit: ${JSON.stringify(q)}`);
+    }
+    await ctx.page.getByRole("button", { name: "Previous" }).click();
+    await np.getByText("Highway Song").waitFor();
+    await ctx.page.getByRole("button", { name: "Next" }).click();
+    await np.getByText("Exit Ramp").waitFor();
+    // Play all starts at the top.
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await np.getByText("Highway Song").waitFor();
+    queues = await ctx.page.evaluate(() => window.__mkQueues);
+    if (queues[queues.length - 1].startWith !== 0) throw new Error("Play all did not start at the first song");
+    // Shuffle and repeat go to MusicKit's own modes.
+    const modes = () => ctx.page.evaluate(() => [window.__mk.shuffleMode, window.__mk.repeatMode]);
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).click();
+    await ctx.page.getByRole("button", { name: "Repeat off" }).click();
+    if (JSON.stringify(await modes()) !== "[1,2]") throw new Error(`shuffle/repeat all not set: ${await modes()}`);
+    await ctx.page.getByRole("button", { name: "Repeat all" }).click();
+    if (JSON.stringify(await modes()) !== "[1,1]") throw new Error(`repeat one not set: ${await modes()}`);
+    await ctx.page.getByRole("button", { name: "Repeat one" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle on" }).click();
+    if (JSON.stringify(await modes()) !== "[0,0]") throw new Error(`modes not turned off: ${await modes()}`);
     return ctx;
   },
 

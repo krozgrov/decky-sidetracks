@@ -90,6 +90,23 @@ function toItem(r: any, kind: LibraryKind): LibraryItem {
 const list = async (path: string, kind: LibraryKind, t: Tokens) =>
   ((await get(path, t)).data ?? []).map((r: any) => toItem(r, kind)).filter((i: LibraryItem) => i.title);
 
+const PAGE = 100;
+const MAX_TRACKS = 1000;
+
+/** Every track of a playlist or album: Apple returns at most 100 per page. */
+async function allTracks(path: string, t: Tokens): Promise<LibraryItem[]> {
+  const out: LibraryItem[] = [];
+  for (let offset = 0; offset < MAX_TRACKS; offset += PAGE) {
+    const res = await get(`${path}?include=catalog&limit=${PAGE}&offset=${offset}`, t);
+    for (const r of res.data ?? []) {
+      const item = toItem(r, "song");
+      if (item.title) out.push(item);
+    }
+    if (!res.next || !res.data?.length) break;
+  }
+  return out;
+}
+
 export const playlists = (t: Tokens) => list("/me/library/playlists?limit=100", "playlist", t);
 export const albums = (t: Tokens) => list("/me/library/albums?limit=100", "album", t);
 export const artists = (t: Tokens) => list("/me/library/artists?limit=100", "artist", t);
@@ -98,8 +115,8 @@ export const recentlyPlayed = (t: Tokens) => list("/me/recent/played/tracks?limi
 /** What's inside a playlist, album or artist. */
 export function contents(item: LibraryItem, t: Tokens): Promise<LibraryItem[]> {
   const id = encodeURIComponent(item.id);
-  if (item.kind === "playlist") return list(`/me/library/playlists/${id}/tracks?include=catalog&limit=100`, "song", t);
-  if (item.kind === "album") return list(`/me/library/albums/${id}/tracks?include=catalog&limit=100`, "song", t);
+  if (item.kind === "playlist") return allTracks(`/me/library/playlists/${id}/tracks`, t);
+  if (item.kind === "album") return allTracks(`/me/library/albums/${id}/tracks`, t);
   if (item.kind === "artist") return list(`/me/library/artists/${id}/albums?limit=100`, "album", t);
   return Promise.resolve([]);
 }

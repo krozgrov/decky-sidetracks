@@ -39,8 +39,15 @@ const fullPlayback = () => mk.isConfigured() && mk.isAuthorized() && mk.hasWidev
 /** Play a library song in full when MusicKit works, otherwise its 30-second preview. */
 function playLibrarySongs(songs: lib.LibraryItem[], i: number) {
   const s = songs[i];
-  if (fullPlayback() && s.catalogId) {
-    void player.playAppleMusic({ id: s.catalogId, kind: "songs", title: s.title, subtitle: s.subtitle, artwork: s.artwork });
+  // The whole list goes to MusicKit as its queue, so a playlist or album plays through
+  // and next/previous move within it. Songs with no catalog id (uploads) can't be queued.
+  const full = songs.filter((x) => x.catalogId);
+  const at = full.indexOf(s);
+  if (fullPlayback() && at >= 0) {
+    void player.playAppleMusicList(
+      full.map((x) => ({ id: x.catalogId!, kind: "songs", title: x.title, subtitle: x.subtitle, artwork: x.artwork })),
+      at,
+    );
     return;
   }
   const playable = songs.filter((x) => x.previewUrl);
@@ -93,8 +100,9 @@ function LibraryView({ view, tokens, onOpen, onBack }: {
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [view.key]);
 
-  const open = (item: lib.LibraryItem, i: number) => {
-    if (item.kind === "song") playLibrarySongs(items ?? [], i);
+  const songs = (items ?? []).filter((x) => x.kind === "song");
+  const open = (item: lib.LibraryItem) => {
+    if (item.kind === "song") playLibrarySongs(songs, songs.indexOf(item));
     else onOpen({ key: `${item.kind}:${item.id}`, title: item.title, load: () => lib.contents(item, tokens) });
   };
 
@@ -108,9 +116,16 @@ function LibraryView({ view, tokens, onOpen, onBack }: {
       {error ? <PanelSectionRow><div style={{ color: "#ff6b6b" }}>{error}</div></PanelSectionRow> : null}
       {!items && !error ? <PanelSectionRow><Spinner style={{ height: 32 }} /></PanelSectionRow> : null}
       {items?.length === 0 ? <PanelSectionRow><div>Nothing here yet.</div></PanelSectionRow> : null}
-      {items?.map((item, i) => (
+      {songs.length > 1 ? (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => playLibrarySongs(songs, 0)}>
+            ▶ Play all
+          </ButtonItem>
+        </PanelSectionRow>
+      ) : null}
+      {items?.map((item) => (
         <PanelSectionRow key={item.id}>
-          <ListRow artwork={item.artwork} title={item.title} subtitle={item.subtitle} onClick={() => open(item, i)} />
+          <ListRow artwork={item.artwork} title={item.title} subtitle={item.subtitle} onClick={() => open(item)} />
         </PanelSectionRow>
       ))}
     </PanelSection>

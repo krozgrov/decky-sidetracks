@@ -1,5 +1,6 @@
 import { DialogButton, Focusable, PanelSection, PanelSectionRow, SliderField } from "@decky/ui";
 import { FaBackward, FaForward, FaPause, FaPlay, FaStepBackward, FaStepForward, FaStop } from "react-icons/fa";
+import { MdRepeat, MdRepeatOne, MdShuffle } from "react-icons/md";
 import { usePlayer } from "../lib/hooks";
 import { formatTime, player } from "../lib/player";
 import { Artwork, TwoLine } from "./Artwork";
@@ -54,6 +55,28 @@ export function NowPlaying() {
           </DialogButton>
         </Focusable>
       </PanelSectionRow>
+      {!isPodcast ? (
+        <PanelSectionRow>
+          <Focusable style={{ display: "flex", gap: 10, padding: "0 2px 4px" }} flow-children="horizontal">
+            <DialogButton
+              style={{ ...btn, opacity: s.shuffle ? 1 : 0.45 }}
+              onClick={() => player.setShuffle(!s.shuffle)}
+              aria-label={s.shuffle ? "Shuffle on" : "Shuffle off"}
+              aria-pressed={s.shuffle}
+            >
+              <MdShuffle />
+            </DialogButton>
+            <DialogButton
+              style={{ ...btn, opacity: s.repeat === "off" ? 0.45 : 1 }}
+              onClick={() => player.cycleRepeat()}
+              aria-label={s.repeat === "one" ? "Repeat one" : s.repeat === "all" ? "Repeat all" : "Repeat off"}
+              aria-pressed={s.repeat !== "off"}
+            >
+              {s.repeat === "one" ? <MdRepeatOne /> : <MdRepeat />}
+            </DialogButton>
+          </Focusable>
+        </PanelSectionRow>
+      ) : null}
       <PanelSectionRow>
         <SliderField
           label="Volume"
