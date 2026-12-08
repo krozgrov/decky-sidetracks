@@ -38,6 +38,8 @@ export interface PlayerState {
   /** Music only: podcasts ignore both. */
   repeat: RepeatMode;
   shuffle: boolean;
+  /** Apple's autoplay: similar music after the queue ends. Full-length songs only. */
+  autoplay: boolean;
 }
 
 type Listener = (s: PlayerState) => void;
@@ -66,6 +68,7 @@ class Player {
     error: null,
     repeat: "off",
     shuffle: false,
+    autoplay: true,
   };
 
   constructor() {
@@ -250,10 +253,21 @@ class Player {
     if (this.isMK) this.applyMusicKitModes();
   }
 
+  setAutoplay(on: boolean, save = true) {
+    if (save) setSetting("autoplay", on).catch(() => undefined);
+    this.set({ autoplay: on });
+    this.applyMusicKitModes();
+  }
+
   private applyMusicKitModes() {
     const music = mk.get();
     const MK = window.MusicKit;
     if (!music || !MK) return;
+    try {
+      music.autoplayEnabled = this.state.autoplay;
+    } catch (e) {
+      console.warn("[sidetracks] MusicKit autoplay failed", e);
+    }
     const r = MK.PlayerRepeatMode ?? { none: 0, one: 1, all: 2 };
     const sh = MK.PlayerShuffleMode ?? { off: 0, songs: 1 };
     try {

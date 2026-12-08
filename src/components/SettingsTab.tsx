@@ -1,4 +1,4 @@
-import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
+import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../lib/backend";
 import { checkSignIn } from "../lib/library";
 import { newPairingKey, openSealedToken } from "../lib/pairing";
+import { player } from "../lib/player";
 import { FullLengthSongs } from "./FullLengthSongs";
 import { PhoneSigninModal } from "./PhoneSignin";
 import * as mk from "../lib/musickit";
@@ -28,6 +29,7 @@ const DEFAULTS: Settings = {
   subscriptions: [],
   volume: 0.8,
   playbackRate: 1,
+  autoplay: true,
   musicDeveloperToken: "",
   widevineEnabled: false,
 };
@@ -185,6 +187,17 @@ export function SettingsTab() {
               setSetting("country", o.data);
               setCountry(o.data);
               setS({ ...s, country: o.data });
+            }}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Autoplay"
+            description="When a song, album or playlist ends, keep playing similar music. Full-length songs only."
+            checked={s.autoplay ?? true}
+            onChange={(on: boolean) => {
+              player.setAutoplay(on);
+              setS({ ...s, autoplay: on });
             }}
           />
         </PanelSectionRow>

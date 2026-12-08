@@ -293,6 +293,9 @@ class PluginTests(FreshSettingsDir):
         self.assertTrue(asyncio.run(self.p.set_setting("volume", 0.5)))
         self.assertFalse(asyncio.run(self.p.set_setting("progress", {})))
         self.assertFalse(asyncio.run(self.p.set_setting("bogus", 1)))
+        self.assertTrue(self.p.settings["autoplay"])  # on by default, like Apple Music
+        self.assertTrue(asyncio.run(self.p.set_setting("autoplay", False)))
+        self.assertFalse(self.p.settings["autoplay"])
 
 
 class RenameMigrationTests(unittest.TestCase):
