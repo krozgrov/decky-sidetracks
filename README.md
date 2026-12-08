@@ -153,6 +153,11 @@ Include the output of **Settings → Run diagnostics** in SideTracks.
   **On.**, and **Settings → Run diagnostics** shows **Widevine DRM: available** and **MusicKit
   signed in: yes**. After a Steam update, choose **Update Widevine** if it's offered, or update
   Chrome in Discover.
+- **Explicit songs won't play ("marked explicit"), even though they play on your iPhone.** Apple
+  Music on the web has its own parental controls, separate from your iPhone's Screen Time, and
+  SideTracks follows them. On a computer, open [music.apple.com](https://music.apple.com), click
+  your profile (bottom left) → **Settings**, and under **Parental Controls** allow **Explicit**
+  for Music. Then in SideTracks choose **Settings → Sign out** and sign in again with your phone.
 - **The QR code expired.** Close it and choose **Sign in with your phone** again.
 - **Your phone says it can't reach your Deck.** Make sure both are on the same Wi-Fi network (not a
   guest network).
