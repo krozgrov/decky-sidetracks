@@ -22,6 +22,14 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.6.1 – Explicit songs play
+
+- **Fixed**: Albums and playlists with explicit songs failed with "One or more items could not be
+  resolved", and explicit songs could be refused as restricted, even when your account allows them.
+- **Changed**: A song Apple Music won't play is skipped with a short message saying why, instead
+  of stopping playback.
+- **Added**: Settings → Diagnostics shows whether explicit songs are allowed.
+
 ### v0.6.0 – Playlists play through, shuffle and repeat
 
 - **Fixed**: Playing a song from one of your playlists or albums played only that song, and Next
@@ -30,11 +38,6 @@ If you find SideTracks useful, consider supporting development:
 - **Added**: Shuffle and repeat buttons in Now Playing for music. Repeat goes from all, to one song,
   to off.
 - **Fixed**: Playlists and albums with more than 100 songs now show every song (up to 1,000).
-
-### v0.5.6 – Changelog
-
-- **Changed**: Notes for every release are now in the [changelog](CHANGELOG.md); this page shows
-  the latest two. The plugin itself is unchanged from v0.5.5.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
