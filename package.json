@@ -1,6 +1,6 @@
 {
   "name": "decky-sidetracks",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Stream Apple Music and Apple Podcasts from the Steam Quick Access Menu while you play.",
   "type": "module",
   "packageManager": "pnpm@10.28.0",

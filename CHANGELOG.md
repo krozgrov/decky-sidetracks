@@ -3,6 +3,14 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.6.1 – Explicit songs play
+
+- **Fixed**: Albums and playlists with explicit songs failed with "One or more items could not be
+  resolved", and explicit songs could be refused as restricted, even when your account allows them.
+- **Changed**: A song Apple Music won't play is skipped with a short message saying why, instead
+  of stopping playback.
+- **Added**: Settings → Diagnostics shows whether explicit songs are allowed.
+
 ## v0.6.0 – Playlists play through, shuffle and repeat
 
 - **Fixed**: Playing a song from one of your playlists or albums played only that song, and Next
