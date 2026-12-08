@@ -65,6 +65,8 @@ const FAKE_DECK_MUSICKIT = `
     currentPlaybackDuration: 0,
     queue: { position: -1, items: [] },
     nowPlayingItem: null,
+    repeatMode: 0,
+    shuffleMode: 0,
     addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
     async setQueue(o) {
       window.__mkQueues.push(o);
@@ -88,8 +90,11 @@ const FAKE_DECK_MUSICKIT = `
     play() {}, pause() {}, stop() {}, seekToTime() {},
   };
   window.__mkQueues = [];
+  window.__mk = music;
   window.MusicKit = {
     version: "harness",
+    PlayerRepeatMode: { none: 0, one: 1, all: 2 },
+    PlayerShuffleMode: { off: 0, songs: 1 },
     PlaybackStates: { none: 0, loading: 1, playing: 2, paused: 3, stopped: 4, ended: 5, waiting: 8 },
     configure: async () => { window.__mkConfigured = true; return music; },
   };
@@ -485,6 +490,16 @@ const scenarios = {
       return el && /^0:0[1-9]/.test(el.textContent);
     }, null, { timeout: 15000 });
     if (!ctx.hits.direct.some((u) => u.includes("preview-902"))) throw new Error("Next did not play the playlist's second song");
+    // Repeat all: Next on the last song goes back to the first.
+    await ctx.page.getByRole("button", { name: "Repeat off" }).click();
+    await ctx.page.getByRole("button", { name: "Repeat all" }).waitFor();
+    await ctx.page.getByRole("button", { name: "Next" }).click();
+    await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
+    // Shuffle keeps the current song playing; turning it off again restores the order.
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle on" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).waitFor();
+    await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
     await ctx.page.getByRole("button", { name: "Recently Played" }).click();
@@ -520,6 +535,16 @@ const scenarios = {
     await np.getByText("Highway Song").waitFor();
     queues = await ctx.page.evaluate(() => window.__mkQueues);
     if (queues[queues.length - 1].startWith !== 0) throw new Error("Play all did not start at the first song");
+    // Shuffle and repeat go to MusicKit's own modes.
+    const modes = () => ctx.page.evaluate(() => [window.__mk.shuffleMode, window.__mk.repeatMode]);
+    await ctx.page.getByRole("button", { name: "Shuffle off" }).click();
+    await ctx.page.getByRole("button", { name: "Repeat off" }).click();
+    if (JSON.stringify(await modes()) !== "[1,2]") throw new Error(`shuffle/repeat all not set: ${await modes()}`);
+    await ctx.page.getByRole("button", { name: "Repeat all" }).click();
+    if (JSON.stringify(await modes()) !== "[1,1]") throw new Error(`repeat one not set: ${await modes()}`);
+    await ctx.page.getByRole("button", { name: "Repeat one" }).click();
+    await ctx.page.getByRole("button", { name: "Shuffle on" }).click();
+    if (JSON.stringify(await modes()) !== "[0,0]") throw new Error(`modes not turned off: ${await modes()}`);
     return ctx;
   },
 

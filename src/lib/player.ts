@@ -24,6 +24,8 @@ export interface Track {
   feedUrl?: string;
 }
 
+export type RepeatMode = "off" | "all" | "one";
+
 export interface PlayerState {
   track: Track | null;
   playing: boolean;
@@ -33,6 +35,9 @@ export interface PlayerState {
   volume: number;
   rate: number;
   error: string | null;
+  /** Music only: podcasts ignore both. */
+  repeat: RepeatMode;
+  shuffle: boolean;
 }
 
 type Listener = (s: PlayerState) => void;
@@ -46,6 +51,8 @@ class Player {
   /** Up-next list for previews; podcasts skip within the episode instead. */
   private queue: Track[] = [];
   private queueIndex = -1;
+  /** The queue in its own order while shuffle has reordered `queue`. */
+  private unshuffled: Track[] | null = null;
   state: PlayerState = {
     track: null,
     playing: false,
@@ -55,6 +62,8 @@ class Player {
     volume: 0.8,
     rate: 1,
     error: null,
+    repeat: "off",
+    shuffle: false,
   };
 
   constructor() {
@@ -77,7 +86,9 @@ class Player {
       this.set({ playing: false });
       const t = this.state.track;
       if (t?.source === "podcast") saveProgress(t.id, 0);
-      else this.playQueued(this.queueIndex + 1);
+      else if (this.state.repeat === "one") void a.play();
+      else if (this.queueIndex + 1 < this.queue.length) void this.playQueued(this.queueIndex + 1);
+      else if (this.state.repeat === "all") void this.playQueued(0);
     });
     a.addEventListener("error", () => {
       // The Steam UI may refuse some external media. Retry once through Decky's
@@ -161,7 +172,59 @@ class Player {
   /** Play a list of HTTP streams in order, starting at `index`. */
   playList(tracks: Track[], index: number) {
     this.queue = tracks;
-    void this.playQueued(index);
+    this.queueIndex = index;
+    this.unshuffled = null;
+    if (this.state.shuffle) this.shuffleQueue();
+    void this.playQueued(this.queueIndex);
+  }
+
+  /** Puts the current track first and the rest in random order. */
+  private shuffleQueue() {
+    const current = this.queue[this.queueIndex];
+    if (!current || this.queue.length < 2) return;
+    this.unshuffled = this.queue;
+    const rest = this.queue.filter((t) => t !== current);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    this.queue = [current, ...rest];
+    this.queueIndex = 0;
+  }
+
+  setShuffle(on: boolean) {
+    this.set({ shuffle: on });
+    if (this.isMK) {
+      this.applyMusicKitModes();
+    } else if (on && !this.unshuffled) {
+      this.shuffleQueue();
+    } else if (!on && this.unshuffled) {
+      const current = this.queue[this.queueIndex];
+      this.queue = this.unshuffled;
+      this.queueIndex = Math.max(0, this.queue.indexOf(current));
+      this.unshuffled = null;
+    }
+  }
+
+  /** Off → repeat all → repeat one → off, like Apple Music. */
+  cycleRepeat() {
+    const next: Record<RepeatMode, RepeatMode> = { off: "all", all: "one", one: "off" };
+    this.set({ repeat: next[this.state.repeat] });
+    if (this.isMK) this.applyMusicKitModes();
+  }
+
+  private applyMusicKitModes() {
+    const music = mk.get();
+    const MK = window.MusicKit;
+    if (!music || !MK) return;
+    const r = MK.PlayerRepeatMode ?? { none: 0, one: 1, all: 2 };
+    const sh = MK.PlayerShuffleMode ?? { off: 0, songs: 1 };
+    try {
+      music.repeatMode = this.state.repeat === "one" ? r.one : this.state.repeat === "all" ? r.all : r.none;
+      music.shuffleMode = this.state.shuffle ? sh.songs : sh.off;
+    } catch (e) {
+      console.warn("[sidetracks] MusicKit repeat/shuffle failed", e);
+    }
   }
 
   private async playQueued(i: number) {
@@ -175,6 +238,7 @@ class Player {
   async play(track: Track) {
     this.queue = [];
     this.queueIndex = -1;
+    this.unshuffled = null;
     await this.start(track);
   }
 
@@ -248,6 +312,7 @@ class Player {
     this.audio.pause();
     this.queue = [];
     this.queueIndex = -1;
+    this.unshuffled = null;
     this.bindMusicKit();
     this.set({
       track: { id: item.id, source: "applemusic", title: item.title, subtitle: item.subtitle, artwork: item.artwork },
@@ -260,6 +325,7 @@ class Player {
     if (music) music.volume = this.state.volume;
     try {
       await play();
+      this.applyMusicKitModes();
     } catch (e) {
       this.set({ buffering: false, playing: false, error: String(e) });
     }
@@ -297,7 +363,10 @@ class Player {
 
   next() {
     if (this.isMK) mk.get()?.skipToNextItem();
-    else if (this.queue.length) void this.playQueued(Math.min(this.queueIndex + 1, this.queue.length - 1));
+    else if (this.queue.length) {
+      const last = this.queueIndex + 1 >= this.queue.length;
+      void this.playQueued(last ? (this.state.repeat === "all" ? 0 : this.queueIndex) : this.queueIndex + 1);
+    }
     else this.skip(30);
   }
 
@@ -336,6 +405,7 @@ class Player {
     this.audio.load();
     if (this.isMK) mk.get()?.stop();
     this.queue = [];
+    this.unshuffled = null;
     this.set({ track: null, playing: false, position: 0, duration: 0, buffering: false });
   }
 }
