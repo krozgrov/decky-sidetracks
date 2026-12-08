@@ -22,15 +22,19 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.6.0 – Playlists play through, shuffle and repeat
+
+- **Fixed**: Playing a song from one of your playlists or albums played only that song, and Next
+  did nothing. The whole playlist or album now plays in order, and Next and Previous move through it.
+- **Added**: **Play all** at the top of a playlist or album.
+- **Added**: Shuffle and repeat buttons in Now Playing for music. Repeat goes from all, to one song,
+  to off.
+- **Fixed**: Playlists and albums with more than 100 songs now show every song (up to 1,000).
+
 ### v0.5.6 – Changelog
 
 - **Changed**: Notes for every release are now in the [changelog](CHANGELOG.md); this page shows
   the latest two. The plugin itself is unchanged from v0.5.5.
-
-### v0.5.5 – Charts load again
-
-- **Fixed**: Top Songs and the podcast charts failed to load ("HTTP 502") because Apple moved its
-  chart service to a new address. SideTracks now uses the new address.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 

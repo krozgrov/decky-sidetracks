@@ -3,6 +3,15 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.6.0 – Playlists play through, shuffle and repeat
+
+- **Fixed**: Playing a song from one of your playlists or albums played only that song, and Next
+  did nothing. The whole playlist or album now plays in order, and Next and Previous move through it.
+- **Added**: **Play all** at the top of a playlist or album.
+- **Added**: Shuffle and repeat buttons in Now Playing for music. Repeat goes from all, to one song,
+  to off.
+- **Fixed**: Playlists and albums with more than 100 songs now show every song (up to 1,000).
+
 ## v0.5.6 – Changelog
 
 - **Changed**: Notes for every release are now in the changelog; the README shows
