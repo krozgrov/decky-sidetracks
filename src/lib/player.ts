@@ -228,9 +228,26 @@ class Player {
   }
 
   /** Hand playback over to MusicKit (full Apple Music tracks). */
-  async playAppleMusic(item: mk.CatalogItem) {
+  playAppleMusic(item: mk.CatalogItem) {
+    return this.startAppleMusic(item, () => mk.playItem(item));
+  }
+
+  /** Play full Apple Music songs in order from `index`, as MusicKit's queue. */
+  playAppleMusicList(items: mk.CatalogItem[], index: number) {
+    const item = items[index];
+    if (!item) return Promise.resolve();
+    return this.startAppleMusic(item, () =>
+      mk.playSongs(
+        items.map((i) => i.id),
+        index,
+      ),
+    );
+  }
+
+  private async startAppleMusic(item: mk.CatalogItem, play: () => Promise<void>) {
     this.audio.pause();
     this.queue = [];
+    this.queueIndex = -1;
     this.bindMusicKit();
     this.set({
       track: { id: item.id, source: "applemusic", title: item.title, subtitle: item.subtitle, artwork: item.artwork },
@@ -242,7 +259,7 @@ class Player {
     const music = mk.get();
     if (music) music.volume = this.state.volume;
     try {
-      await mk.playItem(item);
+      await play();
     } catch (e) {
       this.set({ buffering: false, playing: false, error: String(e) });
     }

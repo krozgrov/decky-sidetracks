@@ -121,6 +121,18 @@ export async function playItem(item: CatalogItem): Promise<void> {
   await instance.setQueue({ [key]: item.id, startPlaying: true });
 }
 
+/**
+ * Queue catalog songs in order and start at `index`, so next, previous and the end of a
+ * song move through the list (a playlist or album) instead of stopping after one song.
+ */
+export async function playSongs(ids: string[], index: number): Promise<void> {
+  if (!instance) throw new Error("MusicKit is not configured");
+  await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
+  // If this MusicKit build ignores startWith, move to the chosen song ourselves.
+  const pos = instance.queue?.position;
+  if (index > 0 && typeof pos === "number" && pos !== index) await instance.changeToMediaAtIndex(index);
+}
+
 export interface PlaybackCheck {
   /** MusicKit JS loaded and configured with a developer token. */
   musicKit: string;
