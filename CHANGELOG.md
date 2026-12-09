@@ -3,6 +3,13 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.7.0 – Autoplay
+
+- **Added**: Autoplay. When a song, album or playlist ends, similar music keeps playing, like the
+  Apple Music app. It's on by default; turn it off in **Settings → General → Autoplay**.
+  Full-length songs only.
+- **Docs**: Troubleshooting explains how to allow explicit songs if Apple Music refuses them.
+
 ## v0.6.1 – Explicit songs play
 
 - **Fixed**: Albums and playlists with explicit songs failed with "One or more items could not be
