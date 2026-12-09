@@ -68,6 +68,7 @@ const FAKE_DECK_MUSICKIT = `
     restrictedEnabled: true, // as if an old value were left in Steam's browser storage
     repeatMode: 0,
     shuffleMode: 0,
+    autoplayEnabled: false, // MusicKit's default
     addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
     async setQueue(o) {
       window.__mkQueues.push(o);
@@ -544,6 +545,8 @@ const scenarios = {
     // Tapping the second song queues the whole playlist and starts there.
     await ctx.page.getByText("Exit Ramp").click();
     await np.getByText("Exit Ramp").waitFor();
+    // Autoplay (similar music after the queue ends) is on by default, like Apple Music.
+    if (!(await ctx.page.evaluate(() => window.__mk.autoplayEnabled))) throw new Error("autoplay not turned on");
     let queues = await ctx.page.evaluate(() => window.__mkQueues);
     const q = queues[queues.length - 1];
     if (JSON.stringify(q.songs) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
@@ -595,6 +598,14 @@ const scenarios = {
     });
     await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
     await np.getByText(/“Exit Ramp” because it's marked explicit/).waitFor();
+    // Settings → Autoplay off reaches MusicKit and is saved.
+    await tab(ctx.page, "Settings");
+    const autoplay = ctx.page.getByRole("checkbox", { name: "Autoplay" });
+    if (!(await autoplay.isChecked())) throw new Error("Autoplay switch should start on");
+    await autoplay.uncheck();
+    await ctx.page.waitForTimeout(300);
+    if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
+    if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
     return ctx;
   },
 

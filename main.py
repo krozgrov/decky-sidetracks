@@ -34,6 +34,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "history": {},  # {episodeGuid: {title, show, artwork, url, duration, feedUrl, position, updated}}
     "volume": 0.8,
     "playbackRate": 1.0,
+    "autoplay": True,  # keep playing similar music when the queue ends (full-length songs)
     "musicDeveloperToken": "",
     "musicUserToken": "",
     "widevineEnabled": False,  # user turned on full-length songs (see "Full-length songs" below)

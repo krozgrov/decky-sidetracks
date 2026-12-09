@@ -77,6 +77,7 @@ export default definePlugin(() => {
       setCountry(s.country);
       player.setVolume(s.volume ?? 0.8, false);
       player.setRate(s.playbackRate ?? 1, false);
+      player.setAutoplay(s.autoplay ?? true, false);
       return initMusicKitFromSettings(s);
     })
     .catch((e) => console.warn("[sidetracks] settings load failed", e));

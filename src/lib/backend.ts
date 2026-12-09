@@ -49,6 +49,8 @@ export interface Settings {
   subscriptions: Podcast[];
   volume: number;
   playbackRate: number;
+  /** Keep playing similar music after a song, album or playlist ends (full-length songs). */
+  autoplay: boolean;
   musicDeveloperToken: string;
   widevineEnabled: boolean;
 }
