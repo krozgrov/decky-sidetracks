@@ -3,6 +3,11 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.7.1 – Maintenance
+
+- Updated the build and test tools, including TypeScript 7, Decky UI 5 and Playwright.
+  Playback and settings are unchanged.
+
 ## v0.7.0 – Autoplay
 
 - **Added**: Autoplay. When a song, album or playlist ends, similar music keeps playing, like the

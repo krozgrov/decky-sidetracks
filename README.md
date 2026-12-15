@@ -22,20 +22,17 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.7.1 – Maintenance
+
+- Updated the build and test tools, including TypeScript 7, Decky UI 5 and Playwright.
+  Playback and settings are unchanged.
+
 ### v0.7.0 – Autoplay
 
 - **Added**: Autoplay. When a song, album or playlist ends, similar music keeps playing, like the
   Apple Music app. It's on by default; turn it off in **Settings → General → Autoplay**.
   Full-length songs only.
 - **Docs**: Troubleshooting explains how to allow explicit songs if Apple Music refuses them.
-
-### v0.6.1 – Explicit songs play
-
-- **Fixed**: Albums and playlists with explicit songs failed with "One or more items could not be
-  resolved", and explicit songs could be refused as restricted, even when your account allows them.
-- **Changed**: A song Apple Music won't play is skipped with a short message saying why, instead
-  of stopping playback.
-- **Added**: Settings → Diagnostics shows whether explicit songs are allowed.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
