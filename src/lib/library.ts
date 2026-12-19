@@ -27,6 +27,8 @@ export interface LibraryItem {
   artwork: string;
   /** Catalog id used to play the full song through MusicKit. */
   catalogId?: string;
+  /** Storefront for a recommendation outside the user's library. */
+  storefront?: string;
   /** 30-second preview, used when full-length playback isn't available. */
   previewUrl?: string;
   duration?: number;
@@ -99,8 +101,10 @@ const MAX_TRACKS = 1000;
 async function allTracks(path: string, t: Tokens): Promise<LibraryItem[]> {
   const out: LibraryItem[] = [];
   for (let offset = 0; offset < MAX_TRACKS; offset += PAGE) {
-    const res = await get(`${path}?include=catalog&limit=${PAGE}&offset=${offset}`, t);
+    const include = path.startsWith("/me/") ? "include=catalog&" : "";
+    const res = await get(`${path}?${include}limit=${PAGE}&offset=${offset}`, t);
     for (const r of res.data ?? []) {
+      if (r.type !== "songs" && r.type !== "library-songs") continue;
       const item = toItem(r, "song");
       if (item.title) out.push(item);
     }
@@ -117,8 +121,42 @@ export const recentlyPlayed = (t: Tokens) => list("/me/recent/played/tracks?limi
 /** What's inside a playlist, album or artist. */
 export function contents(item: LibraryItem, t: Tokens): Promise<LibraryItem[]> {
   const id = encodeURIComponent(item.id);
+  if (item.storefront && (item.kind === "playlist" || item.kind === "album")) {
+    return allTracks(`/catalog/${item.storefront}/${item.kind}s/${id}/tracks`, t);
+  }
   if (item.kind === "playlist") return allTracks(`/me/library/playlists/${id}/tracks`, t);
   if (item.kind === "album") return allTracks(`/me/library/albums/${id}/tracks`, t);
   if (item.kind === "artist") return list(`/me/library/artists/${id}/albums?limit=100`, "album", t);
   return Promise.resolve([]);
+}
+
+export interface MusicShelf {
+  title: string;
+  items: LibraryItem[];
+}
+
+export async function recommendations(t: Tokens): Promise<MusicShelf[]> {
+  const response = await get("/me/recommendations?limit=10", t);
+  const groups: MusicShelf[] = [];
+  for (const group of response.data ?? []) {
+    const items: LibraryItem[] = [];
+    for (const resource of group.relationships?.contents?.data ?? []) {
+      const kind = resource.type === "playlists" ? "playlist" : resource.type === "albums" ? "album" :
+        resource.type === "songs" ? "song" : null;
+      if (!kind || !resource.id || !resource.attributes?.name) continue;
+      const storefront = resource.href?.match(/^\/v1\/catalog\/([a-z]{2})\//)?.[1];
+      if (!storefront && kind !== "song") continue;
+      items.push({ ...toItem(resource, kind), storefront });
+    }
+    const title = group.attributes?.title?.stringForDisplay;
+    if (items.length) groups.push({ title, items });
+  }
+
+  // Prefer Apple's own Top Picks. Otherwise feature one pick from each group.
+  const featured = groups.find((group) => /^top picks$/i.test(group.title));
+  const categories = groups.filter((group) => group !== featured && group.title);
+  if (featured) return [featured, ...categories];
+  if (!groups.length) return [];
+  const picks = groups.length === 1 ? groups[0].items : groups.map((group) => group.items[0]);
+  return [{ title: "Top Picks", items: picks }, ...(groups.length > 1 ? categories : [])];
 }

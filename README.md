@@ -22,17 +22,17 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.8.0 – Apple Music recommendations
+
+- Sign in to browse **Top Picks**, **Recently Played** and personalized categories in horizontal
+  artwork rows. Select a recent song to play it or open an album or playlist to choose a track.
+- If Apple Music doesn't send a Top Picks section, SideTracks builds one from your recommendations.
+  Radio stations aren't included.
+
 ### v0.7.1 – Maintenance
 
 - Updated the build and test tools, including TypeScript 7, Decky UI 5 and Playwright.
   Playback and settings are unchanged.
-
-### v0.7.0 – Autoplay
-
-- **Added**: Autoplay. When a song, album or playlist ends, similar music keeps playing, like the
-  Apple Music app. It's on by default; turn it off in **Settings → General → Autoplay**.
-  Full-length songs only.
-- **Docs**: Troubleshooting explains how to allow explicit songs if Apple Music refuses them.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
@@ -50,7 +50,9 @@ Earlier releases are in the [changelog](CHANGELOG.md).
 # **Apple Music Features**
 
 - Play 30-second previews of any song, or of today's Top Songs. No Apple Music subscription needed.
-- Sign in with your Apple Music account to browse **your playlists, albums, artists and recently
+- Sign in for **Top Picks**, **Recently Played** and personalized categories such as **Made for You**.
+  Select an album or playlist to browse tracks, or a recent song to play it.
+- Use **Your Library** to browse **your playlists, albums, artists and recently
   played** songs (see [Signing in to Apple Music](#signing-in-to-apple-music-optional))
 - With an Apple Music subscription, turn on **full-length songs** (see
   [Full-length songs](#full-length-songs))

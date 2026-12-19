@@ -3,6 +3,13 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.8.0 – Apple Music recommendations
+
+- Sign in to browse **Top Picks**, **Recently Played** and personalized categories in horizontal
+  artwork rows. Select a recent song to play it or open an album or playlist to choose a track.
+- If Apple Music doesn't send a Top Picks section, SideTracks builds one from your recommendations.
+  Radio stations aren't included.
+
 ## v0.7.1 – Maintenance
 
 - Updated the build and test tools, including TypeScript 7, Decky UI 5 and Playwright.
