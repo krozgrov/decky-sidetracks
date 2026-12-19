@@ -132,6 +132,22 @@ function fixtureFor(url, headers = {}) {
     if (headers.authorization !== `Bearer ${FAKE_DEV_TOKEN}` || headers["music-user-token"] !== "fake-music-user-token") {
       return { status: 401, contentType: "application/json", body: "{}" };
     }
+    if (u.pathname === "/v1/me/recommendations") {
+      const group = (title, type, id, name) => ({
+        attributes: { title: { stringForDisplay: title } },
+        relationships: { contents: { data: [
+          { type, id, href: `/v1/catalog/gb/${type}/${id}`, attributes: { name } },
+        ] } },
+      });
+      return { status: 200, contentType: "application/json", body: JSON.stringify({ data: [
+        group("Made for You", "playlists", "pl.mix", "Favorites Mix"),
+        group("Rock Essentials", "albums", "123", "The Record"),
+        group("Radio", "stations", "456", "Radio Station"),
+      ] }) };
+    }
+    if (["/v1/catalog/gb/playlists/pl.mix/tracks", "/v1/catalog/gb/albums/123/tracks"].includes(u.pathname)) {
+      return json("am-recent.json");
+    }
     if (u.pathname === "/v1/me/library/playlists") return json("am-playlists.json");
     if (u.pathname === "/v1/me/library/playlists/p.road/tracks" && u.searchParams.get("include") === "catalog") {
       return json("am-playlist-tracks.json");
@@ -606,6 +622,26 @@ const scenarios = {
     await ctx.page.waitForTimeout(300);
     if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
     if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
+    return ctx;
+  },
+
+  async "music home: recommendations, categories and recent songs"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+    });
+    await tab(ctx.page, "Music");
+    const panel = (name) => ctx.page.locator(`section[data-panel="${name}"]`);
+    await panel("Made for You").getByText("Favorites Mix").waitFor();
+    if (await panel("Radio").count()) throw new Error("unsupported station displayed");
+    for (const [section, title] of [["Top Picks", "Favorites Mix"], ["Rock Essentials", "The Record"]]) {
+      await panel(section).getByText(title).click();
+      await panel(title).getByText("Played Yesterday").waitFor();
+      await ctx.page.getByRole("button", { name: "← Back" }).click();
+    }
+    await panel("Recently Played").getByText("Played Yesterday").click();
+    await panel("Now Playing").getByText("Played Yesterday").waitFor();
+    await waitForPlayback(ctx.page);
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },
 

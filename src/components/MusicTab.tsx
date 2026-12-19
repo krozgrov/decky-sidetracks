@@ -1,4 +1,5 @@
-import { ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
+import { Artwork, TwoLine } from "./Artwork";
+import { DialogButton, Focusable, ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { getMusicUserToken, getSettings, searchSongs, Song, topSongs, withTimeout } from "../lib/backend";
@@ -70,9 +71,9 @@ function playLibrarySongs(songs: lib.LibraryItem[], i: number) {
   );
 }
 
-// Kept between menu opens so charts and library pages aren't refetched every time.
+// Keep public charts between menu opens. Personal pages stay within the signed-in tab.
 let cachedTop: Song[] | null = null;
-const cache = new Map<string, lib.LibraryItem[]>();
+
 
 interface View {
   key: string;
@@ -80,7 +81,8 @@ interface View {
   load: () => Promise<lib.LibraryItem[]>;
 }
 
-function LibraryView({ view, tokens, onOpen, onBack }: {
+function LibraryView({ cache, view, tokens, onOpen, onBack }: {
+  cache: Map<string, lib.LibraryItem[]>;
   view: View;
   tokens: lib.Tokens;
   onOpen: (v: View) => void;
@@ -162,10 +164,61 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
       .finally(() => setLoading(false));
   }, []);
 
+  const [cache] = useState(() => new Map<string, lib.LibraryItem[]>());
+  const [groups, setGroups] = useState<lib.MusicShelf[]>([]);
+  const [recent, setRecent] = useState<lib.LibraryItem[]>([]);
+  useEffect(() => {
+    if (!tokens) return;
+    let active = true;
+    lib.recommendations(tokens).then((data) => {
+      if (active) setGroups(data);
+    }).catch(() => { /* Keep the library available when recommendations are offline. */ });
+    lib.recentlyPlayed(tokens).then((data) => {
+      if (active) setRecent(data);
+    }).catch(() => { /* The full history button retries and displays errors. */ });
+    return () => { active = false; };
+  }, [tokens]);
+
+  const artworkRow = ({ title, items }: lib.MusicShelf, index: number) => {
+    if (!tokens || !items.length) return null;
+    const size = index === 0 ? 108 : 84;
+    const songs = items.filter((item) => item.kind === "song");
+    return (
+      <PanelSection title={title} key={index}>
+        <PanelSectionRow>
+          <div onFocus={(event) => event.target.scrollIntoView({ block: "nearest", inline: "nearest" })}>
+            <Focusable flow-children="horizontal"
+              style={{ display: "flex", gap: 8, overflowX: "auto", padding: "8px 4px" }}>
+              {items.map((item, i) => (
+                <DialogButton
+                  key={`${item.id}:${i}`}
+                  aria-label={item.title}
+                  style={{ flex: "0 0 auto", minWidth: 0, width: size + 8, height: "auto", padding: 4, lineHeight: 1.3 }}
+                  onClick={() => {
+                    if (item.kind === "song") playLibrarySongs(songs, songs.indexOf(item));
+                    else setStack([{
+                      key: `catalog:${item.storefront}:${item.kind}:${item.id}`,
+                      title: item.title,
+                      load: () => lib.contents(item, tokens),
+                    }]);
+                  }}
+                >
+                  <Artwork src={item.artwork} size={size} style={{ marginBottom: 5 }} />
+                  <TwoLine title={item.title} />
+                </DialogButton>
+              ))}
+            </Focusable>
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  };
+
   if (tokens && stack.length) {
     const view = stack[stack.length - 1];
     return (
       <LibraryView
+        cache={cache}
         key={view.key}
         view={view}
         tokens={tokens}
@@ -212,6 +265,8 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   return (
     <>
+      {groups[0] && artworkRow(groups[0], 0)}
+      {artworkRow({ title: "Recently Played", items: recent }, -1)}
       <PanelSection title="Your Library">
         {tokens ? (
           <>
@@ -252,6 +307,7 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
+      {groups.slice(1).map((group, i) => artworkRow(group, i + 1))}
       {loading || rows ? (
         <PanelSection title={fullPlayback() ? heading : `${heading} · 30-second previews`}>
           {loading ? <PanelSectionRow><Spinner style={{ height: 32 }} /></PanelSectionRow> : null}
