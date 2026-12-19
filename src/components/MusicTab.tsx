@@ -217,6 +217,7 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
             </Focusable>
           </div>
         </PanelSectionRow>
+        {index === -1 && shelf("recent", title, lib.recentlyPlayed, "View all")}
       </PanelSection>
     );
   };
@@ -235,10 +236,10 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
     );
   }
 
-  const shelf = (key: string, title: string, load: (t: lib.Tokens) => Promise<lib.LibraryItem[]>) => (
+  const shelf = (key: string, title: string, load: (t: lib.Tokens) => Promise<lib.LibraryItem[]>, label = title) => (
     <PanelSectionRow key={key}>
       <ButtonItem layout="below" onClick={() => tokens && setStack([{ key, title, load: () => load(tokens) }])}>
-        {title}
+        {label}
       </ButtonItem>
     </PanelSectionRow>
   );
@@ -279,7 +280,7 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
         {tokens ? (
           <>
             {shelf("playlists", "Playlists", lib.playlists)}
-            {shelf("recent", "Recently Played", lib.recentlyPlayed)}
+            {!recent.length && shelf("recent", "Recently Played", lib.recentlyPlayed)}
             {shelf("albums", "Albums", lib.albums)}
             {shelf("artists", "Artists", lib.artists)}
           </>

@@ -22,18 +22,16 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.8.2 – Recently Played
+
+- Fixed duplicate **Recently Played** entries in the Music tab. Select **View all** below the
+  artwork row to open the full list of recent songs.
+
 ### v0.8.1 – Apple Music categories
 
 - Personalized categories now appear directly below **Recently Played**, above **Your Library** and **Search**.
 - When fewer than two categories appear beyond Top Picks, SideTracks also shows **Top Albums** and
   **Top Playlists** from your Apple Music region when available.
-
-### v0.8.0 – Apple Music recommendations
-
-- Sign in to browse **Top Picks**, **Recently Played** and personalized categories in horizontal
-  artwork rows. Select a recent song to play it or open an album or playlist to choose a track.
-- If Apple Music doesn't send a Top Picks section, SideTracks builds one from your recommendations.
-  Radio stations aren't included.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
