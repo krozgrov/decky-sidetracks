@@ -166,12 +166,19 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   const [cache] = useState(() => new Map<string, lib.LibraryItem[]>());
   const [groups, setGroups] = useState<lib.MusicShelf[]>([]);
+  const [charts, setCharts] = useState<lib.MusicShelf[]>([]);
   const [recent, setRecent] = useState<lib.LibraryItem[]>([]);
   useEffect(() => {
     if (!tokens) return;
     let active = true;
-    lib.recommendations(tokens).then((data) => {
-      if (active) setGroups(data);
+    lib.recommendations(tokens).then(async (data) => {
+      if (!active) return;
+      setGroups(data);
+      if (data.length < 3) {
+        const fallback = await lib.catalogCharts(tokens);
+        const titles = new Set(data.map((group) => group.title.toLowerCase()));
+        if (active) setCharts(fallback.filter((group) => !titles.has(group.title.toLowerCase())));
+      }
     }).catch(() => { /* Keep the library available when recommendations are offline. */ });
     lib.recentlyPlayed(tokens).then((data) => {
       if (active) setRecent(data);
@@ -267,6 +274,7 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
     <>
       {groups[0] && artworkRow(groups[0], 0)}
       {artworkRow({ title: "Recently Played", items: recent }, -1)}
+      {[...groups.slice(1), ...charts].map((group, i) => artworkRow(group, i + 1))}
       <PanelSection title="Your Library">
         {tokens ? (
           <>
@@ -307,7 +315,6 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
-      {groups.slice(1).map((group, i) => artworkRow(group, i + 1))}
       {loading || rows ? (
         <PanelSection title={fullPlayback() ? heading : `${heading} · 30-second previews`}>
           {loading ? <PanelSectionRow><Spinner style={{ height: 32 }} /></PanelSectionRow> : null}

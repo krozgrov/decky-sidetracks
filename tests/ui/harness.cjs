@@ -125,7 +125,7 @@ const FAKE_DECK_MUSICKIT = `
 `;
 
 /** What Apple (and podcast hosts) would answer, keyed by the real URL. */
-function fixtureFor(url, headers = {}) {
+function fixtureFor(url, headers = {}, sparse = false) {
   const u = new URL(url);
   const json = (f) => ({ status: 200, contentType: "application/json", body: fs.readFileSync(path.join(FIX, f)) });
   if (u.host === "api.music.apple.com") {
@@ -139,12 +139,21 @@ function fixtureFor(url, headers = {}) {
           { type, id, href: `/v1/catalog/gb/${type}/${id}`, attributes: { name } },
         ] } },
       });
-      return { status: 200, contentType: "application/json", body: JSON.stringify({ data: [
+      return { status: 200, contentType: "application/json", body: JSON.stringify({ data: sparse ? [
+        group("Top Picks", "playlists", "pl.mix", "Favorites Mix"),
+      ] : [
         group("Made for You", "playlists", "pl.mix", "Favorites Mix"),
         group("Rock Essentials", "albums", "123", "The Record"),
         group("Radio", "stations", "456", "Radio Station"),
       ] }) };
     }
+    if (u.pathname === "/v1/catalog/us/charts" && u.searchParams.get("types") === "albums,playlists") {
+      return { status: 200, contentType: "application/json", body: JSON.stringify({ results: {
+        albums: [{ data: [{ id: "789", attributes: { name: "Chart Album" } }] }],
+        playlists: [{ data: [{ id: "pl.top", attributes: { name: "Chart Playlist" } }] }],
+      } }) };
+    }
+    if (u.pathname === "/v1/catalog/us/albums/789/tracks") return json("am-recent.json");
     if (["/v1/catalog/gb/playlists/pl.mix/tracks", "/v1/catalog/gb/albums/123/tracks"].includes(u.pathname)) {
       return json("am-recent.json");
     }
@@ -259,7 +268,7 @@ async function servePhoneSite(context) {
 
 async function startPlugin(
   browser,
-  { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null, musicKit = false } = {},
+  { dead = false, blockDirectMedia = false, settings = null, widevine = "none", feedXml = null, sparse = false, musicKit = false } = {},
 ) {
   const backend = new Backend({ dead, settings, widevine });
   const page = await browser.newPage();
@@ -309,7 +318,7 @@ async function startPlugin(
       };
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
       hits.direct.push(url);
-      const fx = fixtureFor(url, route.request().headers());
+      const fx = fixtureFor(url, route.request().headers(), sparse);
       if (fx) return route.fulfill({ status: fx.status, contentType: fx.contentType, body: fx.body, headers: cors });
       problems.push(`unexpected Apple Music API request: ${url}`);
       return route.fulfill({ status: 404, headers: cors, body: "no fixture" });
@@ -641,6 +650,22 @@ const scenarios = {
     await panel("Recently Played").getByText("Played Yesterday").click();
     await panel("Now Playing").getByText("Played Yesterday").waitFor();
     await waitForPlayback(ctx.page);
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
+    return ctx;
+  },
+
+  async "music home: only Top Picks gets regional charts above the library"(browser) {
+    const ctx = await startPlugin(browser, {
+      sparse: true,
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+    });
+    await tab(ctx.page, "Music");
+    await ctx.page.locator('section[data-panel="Top Playlists"]').getByText("Chart Playlist").waitFor();
+    const panels = await ctx.page.locator("section[data-panel]").evaluateAll(nodes => nodes.map(n => n.dataset.panel));
+    const order = ["Top Picks", "Recently Played", "Top Albums", "Top Playlists", "Your Library", "Search"];
+    if (panels.filter(p => order.includes(p)).join() !== order.join()) throw new Error(panels.join());
+    await ctx.page.getByText("Chart Album", { exact: true }).click();
+    await ctx.page.getByText("Played Yesterday").waitFor();
     ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },

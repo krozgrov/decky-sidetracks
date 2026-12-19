@@ -3,6 +3,12 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.8.1 – Apple Music categories
+
+- Personalized categories now appear directly below **Recently Played**, above **Your Library** and **Search**.
+- When fewer than two categories appear beyond Top Picks, SideTracks also shows **Top Albums** and
+  **Top Playlists** from your Apple Music region when available.
+
 ## v0.8.0 – Apple Music recommendations
 
 - Sign in to browse **Top Picks**, **Recently Played** and personalized categories in horizontal

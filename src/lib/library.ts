@@ -160,3 +160,21 @@ export async function recommendations(t: Tokens): Promise<MusicShelf[]> {
   const picks = groups.length === 1 ? groups[0].items : groups.map((group) => group.items[0]);
   return [{ title: "Top Picks", items: picks }, ...(groups.length > 1 ? categories : [])];
 }
+
+/** Supplement sparse recommendations with charts from the listener's storefront. */
+export async function catalogCharts(t: Tokens): Promise<MusicShelf[]> {
+  const storefront = (await get("/me/storefront", t)).data?.[0]?.id;
+  if (!/^[a-z]{2}$/.test(storefront)) return [];
+  const { results } = await get(`/catalog/${storefront}/charts?types=albums,playlists&limit=10`, t);
+  const shelves: MusicShelf[] = [];
+  for (const kind of ["album", "playlist"] as const) {
+    const chart = results?.[`${kind}s`]?.[0];
+    const items: LibraryItem[] = [];
+    for (const resource of chart?.data ?? []) {
+      if (!resource.id || !resource.attributes?.name) continue;
+      items.push({ ...toItem(resource, kind), storefront });
+    }
+    if (items.length) shelves.push({ title: kind === "album" ? "Top Albums" : "Top Playlists", items });
+  }
+  return shelves;
+}
