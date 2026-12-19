@@ -3,6 +3,11 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.8.2 – Recently Played
+
+- Fixed duplicate **Recently Played** entries in the Music tab. Select **View all** below the
+  artwork row to open the full list of recent songs.
+
 ## v0.8.1 – Apple Music categories
 
 - Personalized categories now appear directly below **Recently Played**, above **Your Library** and **Search**.

@@ -149,7 +149,8 @@ export async function recommendations(t: Tokens): Promise<MusicShelf[]> {
       items.push({ ...toItem(resource, kind), storefront });
     }
     const title = group.attributes?.title?.stringForDisplay;
-    if (items.length) groups.push({ title, items });
+    // The Music tab already loads a dedicated history row.
+    if (items.length && !/^recently played$/i.test(title?.trim())) groups.push({ title, items });
   }
 
   // Prefer Apple's own Top Picks. Otherwise feature one pick from each group.

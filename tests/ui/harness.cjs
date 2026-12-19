@@ -144,6 +144,7 @@ function fixtureFor(url, headers = {}, sparse = false) {
       ] : [
         group("Made for You", "playlists", "pl.mix", "Favorites Mix"),
         group("Rock Essentials", "albums", "123", "The Record"),
+        group("Recently Played", "albums", "234", "Duplicate History"),
         group("Radio", "stations", "456", "Radio Station"),
       ] }) };
     }
@@ -549,7 +550,7 @@ const scenarios = {
     await ctx.page.locator('section[data-panel="Now Playing"]').getByText("Highway Song").waitFor();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
     await ctx.page.getByRole("button", { name: "← Back" }).click();
-    await ctx.page.getByRole("button", { name: "Recently Played" }).click();
+    await ctx.page.locator('section[data-panel="Recently Played"]').getByRole("button", { name: "View all" }).click();
     await ctx.page.getByText("Played Yesterday").waitFor();
     ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
@@ -646,6 +647,10 @@ const scenarios = {
       await panel(section).getByText(title).click();
       await panel(title).getByText("Played Yesterday").waitFor();
       await ctx.page.getByRole("button", { name: "← Back" }).click();
+    }
+    await panel("Recently Played").getByText("Played Yesterday").waitFor();
+    if (await ctx.page.getByText("Recently Played", { exact: true }).count() !== 1) {
+      throw new Error("Expected exactly one Recently Played heading or shortcut");
     }
     await panel("Recently Played").getByText("Played Yesterday").click();
     await panel("Now Playing").getByText("Played Yesterday").waitFor();
