@@ -441,6 +441,16 @@ class Plugin:
         self._save()
         return True
 
+    async def log_playback(self, level: str, text: str) -> bool:
+        """A MusicKit warning or playback error from the UI, kept in the Decky log for debugging."""
+        if level not in ("warning", "error") or not isinstance(text, str):
+            return False
+        line = "".join(c if c.isprintable() else " " for c in text[:300]).strip()
+        if not line:
+            return False
+        (decky.logger.error if level == "error" else decky.logger.warning)(f"MusicKit: {line}")
+        return True
+
     async def get_music_user_token(self) -> str:
         """The Apple Music sign-in from phone sign-in, or "" when signed out."""
         self._ensure()

@@ -54,6 +54,7 @@ export function SettingsTab() {
   const [s, setS] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [diag, setDiag] = useState<Diagnostics | null>(null);
+  const [playbackLog, setPlaybackLog] = useState<mk.PlaybackLogEntry[]>([]);
   const [apple, setApple] = useState<string | null>(null);
   const [diagError, setDiagError] = useState<string | null>(null);
   const [diagBusy, setDiagBusy] = useState(false);
@@ -91,6 +92,7 @@ export function SettingsTab() {
 
   const runDiagnostics = async () => {
     setDiagBusy(true);
+    setPlaybackLog(mk.playbackLog());
     setDiagError(null);
     setApple("checking…");
     const appleCheck = checkAppleReachable()
@@ -266,6 +268,22 @@ export function SettingsTab() {
               </div>
               <div>Explicit songs: {playback.explicit}</div>
               <div style={{ opacity: 0.6 }}>Full-length songs need both. Otherwise songs play as 30-second previews.</div>
+            </div>
+          </PanelSectionRow>
+        ) : null}
+        {playback ? (
+          <PanelSectionRow>
+            <div data-testid="playback-log" style={{ fontSize: 12, lineHeight: 1.5, wordBreak: "break-word" }}>
+              <div>Recent MusicKit problems: {playbackLog.length ? "" : "none"}</div>
+              {playbackLog
+                .slice(-5)
+                .reverse()
+                .map((p) => (
+                  <div key={`${p.time}-${p.text}`} style={{ opacity: 0.75, color: p.level === "error" ? "#ff6b6b" : undefined }}>
+                    {new Date(p.time).toLocaleTimeString()} {p.text}
+                  </div>
+                ))}
+              {playbackLog.length ? <div style={{ opacity: 0.6 }}>All of them are also in the Decky log.</div> : null}
             </div>
           </PanelSectionRow>
         ) : null}

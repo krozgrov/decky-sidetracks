@@ -84,6 +84,7 @@ class DeckyProtocolTests(FreshSettingsDir):
             "get_music_user_token": [],
             "set_music_user_token": ["token"],
             "check_host": ["127.0.0.1"],
+            "log_playback": ["warning", "license renewal failed"],
             "widevine_status": [],
             "widevine_enable": [],
             "widevine_disable": [],
@@ -288,6 +289,21 @@ class PluginTests(FreshSettingsDir):
 
     def test_settings_live_in_decky_plugin_settings_dir(self):
         self.assertTrue(self.p.settings_path.startswith(decky.DECKY_PLUGIN_SETTINGS_DIR))
+
+    def test_log_playback_writes_one_clean_line(self):
+        lines = []
+        saved = decky.logger
+        decky.logger = types.SimpleNamespace(info=print, error=lines.append, warning=lines.append)
+        try:
+            self.assertTrue(asyncio.run(self.p.log_playback("warning", "renewal failed\nstatus 403")))
+            self.assertTrue(asyncio.run(self.p.log_playback("error", "x" * 1000)))
+            self.assertFalse(asyncio.run(self.p.log_playback("info", "ignored")))
+            self.assertFalse(asyncio.run(self.p.log_playback("warning", "  ")))
+        finally:
+            decky.logger = saved
+        self.assertEqual(lines[0], "MusicKit: renewal failed status 403")
+        self.assertEqual(len(lines), 2)
+        self.assertLessEqual(len(lines[1]), len("MusicKit: ") + 300)
 
     def test_set_setting_guards(self):
         self.assertTrue(asyncio.run(self.p.set_setting("volume", 0.5)))

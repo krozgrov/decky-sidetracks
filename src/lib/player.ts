@@ -195,6 +195,8 @@ class Player {
     if (key === this.handledFailure) return;
     this.handledFailure = key;
     const message = mk.describeError(e, this.state.track?.title ?? "This song");
+    const code = mk.errorCode(e);
+    mk.notePlayback("error", `${code ? code + ": " : ""}${message}`);
     const length: number = music?.queue?.length ?? music?.queue?.items?.length ?? 0;
     const position: number = music?.queue?.position ?? -1;
     const hasNext = position >= 0 && (position < length - 1 || (this.state.repeat === "all" && length > 1));

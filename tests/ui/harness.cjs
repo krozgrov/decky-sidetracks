@@ -118,7 +118,11 @@ const FAKE_DECK_MUSICKIT = `
     PlayerRepeatMode: { none: 0, one: 1, all: 2 },
     PlayerShuffleMode: { off: 0, songs: 1 },
     PlaybackStates: { none: 0, loading: 1, playing: 2, paused: 3, stopped: 4, ended: 5, waiting: 8 },
-    configure: async () => { window.__mkConfigured = true; return music; },
+    configure: async (o) => {
+      window.__mkConfigured = true;
+      window.__mkOptions = o;
+      return music;
+    },
   };
   document.dispatchEvent(new Event("musickitloaded"));
 })();
@@ -632,6 +636,48 @@ const scenarios = {
     await ctx.page.waitForTimeout(300);
     if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
     if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
+    return ctx;
+  },
+
+  async "music library: MusicKit license warnings reach Diagnostics and the Decky log, without tokens"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    const level = await ctx.page.evaluate(() => window.__mkOptions.logLevel);
+    if (level !== 30) throw new Error(`MusicKit not asked for warnings: ${level}`);
+    // What MusicKit's player logs when Apple refuses a license renewal.
+    await ctx.page.evaluate((jwt) => {
+      const log = window.__mkOptions.logHandler;
+      log({ level: 2, namespace: "mk/player", message: "debug noise", args: [] });
+      const record = { level: 30, namespace: "mk/player", message: "Passing license response error to Hls.js", args: [{ statusCode: 403 }] };
+      log(record);
+      log(record);
+      log({
+        level: 40,
+        namespace: "mk/player",
+        message: "license request failed for https://play.itunes.apple.com/license?token=" + jwt,
+        args: [{ errorCode: "MEDIA_LICENSE", message: "Bearer " + jwt, headers: { Authorization: jwt } }],
+      });
+    }, FAKE_DEV_TOKEN);
+    await tab(ctx.page, "Settings");
+    await ctx.page.getByRole("button", { name: "Run diagnostics" }).click();
+    const panel = ctx.page.getByTestId("playback-log");
+    await panel.getByText(/\[player\] Passing license response error to Hls.js status 403/).waitFor();
+    await panel.getByText(/MEDIA_LICENSE/).waitFor();
+    const text = await panel.innerText();
+    if (/debug noise/.test(text)) throw new Error("debug messages kept");
+    if ((text.match(/status 403/g) || []).length !== 1) throw new Error(`repeat not folded: ${text}`);
+    await ctx.page.waitForTimeout(300);
+    const backendLog = ctx.backend.log;
+    if (!/MusicKit: \[player\] Passing license response error to Hls.js status 403/.test(backendLog)) {
+      throw new Error(`warning not in the Decky log: ${backendLog}`);
+    }
+    for (const where of [text, backendLog]) {
+      if (where.includes("fake-signature") || where.includes("eyJ")) throw new Error(`token leaked: ${where}`);
+    }
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },
 
