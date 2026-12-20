@@ -148,6 +148,10 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
   - A source library must be a plain file (not a link) owned by this user or root that no other
     user can modify. Nothing stronger is possible: Linux Widevine libraries carry no signature the
     plugin could check, and Chrome's and Brave's user folders are writable by the Deck user anyway.
+  - Widevine can stop handing MusicKit keys partway through a long listening session (a known
+    MusicKit JS problem with Widevine license renewal; Safari's FairPlay doesn't have it). MusicKit
+    then sits loading with no error. `player.ts` restarts a song that has been loading for
+    `STALL_MS` at the point it stopped, and skips it if it stalls again.
 
   30-second previews and podcasts are plain audio files and need neither an account nor DRM.
 
