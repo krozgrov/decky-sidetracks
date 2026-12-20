@@ -3,6 +3,12 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.8.3 – Buffering fix
+
+- Fixed songs getting stuck on buffering after a long listening session. If a full-length song
+  keeps loading, SideTracks starts it again where it stopped, and skips to the next song if it
+  gets stuck again.
+
 ## v0.8.2 – Recently Played
 
 - Fixed duplicate **Recently Played** entries in the Music tab. Select **View all** below the
