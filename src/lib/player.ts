@@ -44,6 +44,13 @@ export interface PlayerState {
 
 type Listener = (s: PlayerState) => void;
 
+/**
+ * How long a full-length song may sit loading before it is restarted. Steam's Widevine can stop
+ * handing MusicKit keys partway through a long session (Apple's license renewal), and MusicKit then
+ * waits forever without an error.
+ */
+export const STALL_MS = 15000;
+
 class Player {
   private audio: HTMLAudioElement;
   private listeners = new Set<Listener>();
@@ -146,11 +153,12 @@ class Player {
     music.addEventListener("playbackStateDidChange", () => {
       if (this.state.track?.source !== "applemusic") return;
       const s = music.playbackState;
-      if (s === MK.PlaybackStates.playing) this.mkFailures = 0;
-      this.set({
-        playing: s === MK.PlaybackStates.playing,
-        buffering: s === MK.PlaybackStates.loading || s === MK.PlaybackStates.waiting,
-      });
+      const P = MK.PlaybackStates;
+      if (s === P.playing) this.mkFailures = 0;
+      const buffering = s === P.loading || s === P.waiting || (P.stalled !== undefined && s === P.stalled);
+      if (buffering) this.watchStall();
+      else this.clearStall();
+      this.set({ playing: s === P.playing, buffering });
     });
     music.addEventListener("playbackTimeDidChange", () => {
       if (this.state.track?.source !== "applemusic") return;
@@ -188,6 +196,49 @@ class Player {
     return q?.currentItem?.id ?? q?.items?.[q?.position]?.id;
   }
 
+  private stallTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The song last restarted for stalling, so a song that stalls again is skipped instead. */
+  private stalledSong = "";
+
+  private watchStall() {
+    if (!this.stallTimer) this.stallTimer = setTimeout(() => void this.recoverStall(), STALL_MS);
+  }
+
+  private clearStall() {
+    clearTimeout(this.stallTimer);
+    this.stallTimer = undefined;
+  }
+
+  /**
+   * MusicKit has been loading the current song for STALL_MS. Start the song again where it
+   * stopped, which asks Apple for a new key; if that song stalls again, skip it.
+   */
+  private async recoverStall() {
+    this.stallTimer = undefined;
+    const music = mk.get();
+    if (!music || !this.isMK || !this.state.buffering) return;
+    const id = this.currentMusicKitId() ?? "";
+    const title = this.state.track?.title ?? "This song";
+    const position: number = music.queue?.position ?? -1;
+    if (!id || position < 0 || id === this.stalledSong) {
+      console.warn("[sidetracks] song stalled again, skipping it", id);
+      this.musicKitFailed(new Error(`“${title}” stopped loading from Apple Music.`));
+      return;
+    }
+    this.stalledSong = id;
+    const at: number = music.currentPlaybackTime || this.state.position || 0;
+    console.warn("[sidetracks] song stalled, restarting it", id, at);
+    this.mkAttempt++;
+    this.watchStall(); // the restart itself may hang
+    try {
+      await Promise.resolve(music.stop());
+      await music.changeToMediaAtIndex(position);
+      if (at > 1) await music.seekToTime(at);
+    } catch (e) {
+      this.musicKitFailed(e);
+    }
+  }
+
   private musicKitFailed(e: unknown) {
     const music = mk.get();
     // The same failure can arrive both as an event and as a rejected promise: act once.
@@ -203,9 +254,11 @@ class Player {
       toaster.toast({ title: "Skipped a song", body: message });
       this.set({ error: null, buffering: true });
       this.mkAttempt++;
+      this.watchStall();
       Promise.resolve(music.skipToNextItem()).catch((err: unknown) => this.musicKitFailed(err));
       return;
     }
+    this.clearStall();
     this.set({ buffering: false, playing: false, error: message });
   }
 
@@ -372,6 +425,8 @@ class Player {
     this.unshuffled = null;
     this.mkFailures = 0;
     this.mkAttempt++;
+    this.stalledSong = "";
+    this.clearStall();
     this.bindMusicKit();
     this.set({
       track: { id: item.id, source: "applemusic", title: item.title, subtitle: item.subtitle, artwork: item.artwork },
@@ -382,6 +437,7 @@ class Player {
     });
     const music = mk.get();
     if (music) music.volume = this.state.volume;
+    this.watchStall();
     try {
       await play();
       this.applyMusicKitModes();
@@ -465,6 +521,7 @@ class Player {
     this.audio.removeAttribute("src");
     this.audio.load();
     if (this.isMK) mk.get()?.stop();
+    this.clearStall();
     this.queue = [];
     this.unshuffled = null;
     this.set({ track: null, playing: false, position: 0, duration: 0, buffering: false });

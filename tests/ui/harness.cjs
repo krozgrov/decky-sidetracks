@@ -97,6 +97,14 @@ const FAKE_DECK_MUSICKIT = `
         );
         return;
       }
+      const stall = window.__mkStall.indexOf(id);
+      if (stall >= 0) {
+        // Like Widevine running out of keys: MusicKit sits loading with no error.
+        window.__mkStall.splice(stall, 1);
+        this.playbackState = 1;
+        fire("playbackStateDidChange");
+        return;
+      }
       this.playbackState = 2;
       fire("playbackStateDidChange");
     },
@@ -107,8 +115,11 @@ const FAKE_DECK_MUSICKIT = `
     async skipToPreviousItem() {
       if (this.queue.position > 0) { this.queue.position--; this._go(); }
     },
-    play() {}, pause() {}, stop() {}, seekToTime() {},
+    play() {}, pause() {}, stop() {},
+    seekToTime(t) { window.__mkSeeks.push(t); },
   };
+  window.__mkStall = [];
+  window.__mkSeeks = [];
   window.__mkQueues = [];
   window.__mkMissing = [];
   window.__mkRestricted = [];
@@ -632,6 +643,42 @@ const scenarios = {
     await ctx.page.waitForTimeout(300);
     if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
     if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
+    return ctx;
+  },
+
+  async "music library: a song stuck loading is restarted, then skipped"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    await tab(ctx.page, "Music");
+    await ctx.page.getByRole("button", { name: "Playlists" }).click();
+    await ctx.page.getByText("Road Trip").click();
+    const np = ctx.page.locator('section[data-panel="Now Playing"]');
+    await ctx.page.clock.install();
+    // Stuck once, as if 3 minutes in: the song starts again from there.
+    await ctx.page.evaluate(() => {
+      window.__mkStall = ["901"];
+      window.__mk.currentPlaybackTime = 180;
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await np.getByText("Highway Song").waitFor();
+    await ctx.page.clock.runFor(16000);
+    await ctx.page.waitForFunction(() => window.__mk.playbackState === 2 && window.__mkSeeks.includes(180));
+    if (await ctx.page.evaluate(() => window.__mk.queue.position) !== 0) throw new Error("restart moved off the stuck song");
+    // Stuck again after the restart: skipped, with a message.
+    await ctx.page.evaluate(() => {
+      window.__mkStall = ["901", "901"];
+      window.__mk.currentPlaybackTime = 0;
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await ctx.page.clock.runFor(16000);
+    await ctx.page.clock.runFor(16000);
+    await np.getByText("Exit Ramp").waitFor();
+    const toasts = await ctx.page.evaluate(() => window.__toasts.map((t) => t.body).join(" | "));
+    if (!/“Highway Song” stopped loading/.test(toasts)) throw new Error(`no skip message: ${toasts}`);
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },
 
