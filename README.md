@@ -22,16 +22,18 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.8.3 – Buffering fix
+
+- Fixed songs getting stuck on buffering after a long listening session. If a full-length song
+  keeps loading, SideTracks starts it again where it stopped, and skips to the next song if it
+  gets stuck again.
+- When a song gets stuck, **Settings → Diagnostics** and the Decky log now show the reason Apple's
+  MusicKit gave, so the cause can be tracked down.
+
 ### v0.8.2 – Recently Played
 
 - Fixed duplicate **Recently Played** entries in the Music tab. Select **View all** below the
   artwork row to open the full list of recent songs.
-
-### v0.8.1 – Apple Music categories
-
-- Personalized categories now appear directly below **Recently Played**, above **Your Library** and **Search**.
-- When fewer than two categories appear beyond Top Picks, SideTracks also shows **Top Albums** and
-  **Top Playlists** from your Apple Music region when available.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
