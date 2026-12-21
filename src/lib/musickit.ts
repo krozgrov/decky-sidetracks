@@ -10,6 +10,7 @@
  */
 
 import { formatArtwork } from "./artwork";
+import { logPlayback } from "./backend";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global {
@@ -54,6 +55,10 @@ export async function configure(developerToken: string, musicUserToken?: string)
   instance = await MK.configure({
     developerToken,
     app: { name: "SideTracks", build: "1.0" },
+    // MusicKit renews song licenses on its own and only logs a warning when that fails, then
+    // stalls. Keep its warnings so a stall on the Deck shows Apple's reason (see notePlayback).
+    logLevel: WARNING,
+    logHandler: onMusicKitLog,
   });
   if (musicUserToken) {
     // Lets users paste a token obtained on another device when the
@@ -75,6 +80,74 @@ export async function configure(developerToken: string, musicUserToken?: string)
     /* older builds: nothing to clear */
   }
   return instance;
+}
+
+/** MusicKit's logging levels (WARNING 30, ERROR 40). */
+const WARNING = 30;
+const ERROR = 40;
+
+export interface PlaybackLogEntry {
+  time: number;
+  level: "warning" | "error";
+  text: string;
+}
+
+const KEEP = 20;
+const recent: PlaybackLogEntry[] = [];
+
+/** The latest MusicKit warnings and playback errors, newest last, for Settings → Diagnostics. */
+export const playbackLog = (): PlaybackLogEntry[] => recent.slice();
+
+/**
+ * Hides anything that could be a token or license: JWTs, long base64 runs and URL queries.
+ * Apple's warnings only need their message, error code and HTTP status to be useful.
+ */
+export function scrub(text: string): string {
+  return text
+    .replace(/eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, "[token]")
+    .replace(/\?\S*/g, "?…")
+    .replace(/[A-Za-z0-9+/=_-]{40,}/g, "[…]")
+    .replace(/[\u0000-\u001f]+/g, " ")
+    .slice(0, 300);
+}
+
+/** One line for a value MusicKit logged. Other objects are left out: they can hold tokens. */
+function describeArg(a: any): string {
+  if (a === null || a === undefined) return "";
+  if (typeof a !== "object") return String(a);
+  const parts = [
+    a.name,
+    typeof (a.errorCode ?? a.reason) === "string" ? (a.errorCode ?? a.reason) : "",
+    a.message ?? a.description,
+    a.statusCode !== undefined ? `status ${a.statusCode}` : "",
+    a.data?.status !== undefined ? `status ${a.data.status}` : "",
+  ];
+  return parts.filter((p) => typeof p === "string" && p).join(" ");
+}
+
+/**
+ * Keeps a playback problem for Diagnostics and writes it to the Decky log, so the reason for a
+ * stall can be read afterwards. A message repeated right away is kept once.
+ */
+export function notePlayback(level: "warning" | "error", text: string) {
+  const line = scrub(text).trim();
+  if (!line) return;
+  const last = recent[recent.length - 1];
+  if (last?.text === line && last.level === level) {
+    last.time = Date.now();
+    return;
+  }
+  recent.push({ time: Date.now(), level, text: line });
+  if (recent.length > KEEP) recent.shift();
+  logPlayback(level, line).catch(() => undefined);
+}
+
+function onMusicKitLog(record: any) {
+  const level = typeof record?.level === "number" ? record.level : 0;
+  if (level < WARNING) return;
+  const args = Array.isArray(record.args) ? record.args.map(describeArg).filter(Boolean) : [];
+  const name = String(record.namespace ?? "").split("/").pop();
+  notePlayback(level >= ERROR ? "error" : "warning", [name ? `[${name}]` : "", record.message, ...args].filter(Boolean).join(" "));
 }
 
 export const get = (): any => instance;

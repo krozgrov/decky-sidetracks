@@ -58,6 +58,8 @@ export interface Settings {
 export const getSettings = callable<[], Settings>("get_settings");
 export const setSetting = callable<[key: keyof Settings, value: unknown], boolean>("set_setting");
 /** The Apple Music sign-in is kept out of the settings above; "" means signed out. */
+/** Writes a playback warning (already stripped of tokens) to the Decky log. */
+export const logPlayback = callable<[level: "warning" | "error", text: string], boolean>("log_playback");
 export const getMusicUserToken = callable<[], string>("get_music_user_token");
 export const setMusicUserToken = callable<[token: string], boolean>("set_music_user_token");
 

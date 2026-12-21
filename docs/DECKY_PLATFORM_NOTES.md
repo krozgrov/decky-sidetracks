@@ -152,6 +152,13 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
     MusicKit JS problem with Widevine license renewal; Safari's FairPlay doesn't have it). MusicKit
     then sits loading with no error. `player.ts` restarts a song that has been loading for
     `STALL_MS` at the point it stopped, and skips it if it stalls again.
+  - MusicKit renews each song's Widevine license itself: when Apple's license answer carries
+    `renew-after`, it opens a new key session at that time and sends a `renew` request. It has no
+    public call to renew early, and a failed renewal is only logged, at warning level. So
+    `musickit.ts` configures MusicKit with `logLevel: 30` and a `logHandler`, keeps the last 20
+    warnings and playback errors for Settings → Diagnostics, and sends them to the Decky log through
+    `log_playback`. Only the message, error code and HTTP status are kept, and JWTs, URL queries
+    and long base64 runs are replaced first: MusicKit's logged objects can carry both tokens.
 
   30-second previews and podcasts are plain audio files and need neither an account nor DRM.
 

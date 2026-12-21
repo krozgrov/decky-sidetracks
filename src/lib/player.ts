@@ -221,13 +221,13 @@ class Player {
     const title = this.state.track?.title ?? "This song";
     const position: number = music.queue?.position ?? -1;
     if (!id || position < 0 || id === this.stalledSong) {
-      console.warn("[sidetracks] song stalled again, skipping it", id);
+      mk.notePlayback("warning", `“${title}” stalled again after a restart, skipping it`);
       this.musicKitFailed(new Error(`“${title}” stopped loading from Apple Music.`));
       return;
     }
     this.stalledSong = id;
     const at: number = music.currentPlaybackTime || this.state.position || 0;
-    console.warn("[sidetracks] song stalled, restarting it", id, at);
+    mk.notePlayback("warning", `“${title}” stalled at ${Math.round(at)}s, restarting it`);
     this.mkAttempt++;
     this.watchStall(); // the restart itself may hang
     try {
@@ -246,6 +246,8 @@ class Player {
     if (key === this.handledFailure) return;
     this.handledFailure = key;
     const message = mk.describeError(e, this.state.track?.title ?? "This song");
+    const code = mk.errorCode(e);
+    mk.notePlayback("error", `${code ? code + ": " : ""}${message}`);
     const length: number = music?.queue?.length ?? music?.queue?.items?.length ?? 0;
     const position: number = music?.queue?.position ?? -1;
     const hasNext = position >= 0 && (position < length - 1 || (this.state.repeat === "all" && length > 1));
