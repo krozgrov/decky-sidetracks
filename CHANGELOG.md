@@ -8,6 +8,8 @@ What changed in each SideTracks release, newest first. Downloads are on the
 - Fixed songs getting stuck on buffering after a long listening session. If a full-length song
   keeps loading, SideTracks starts it again where it stopped, and skips to the next song if it
   gets stuck again.
+- When a song gets stuck, **Settings → Diagnostics** and the Decky log now show the reason Apple's
+  MusicKit gave, so the cause can be tracked down.
 
 ## v0.8.2 – Recently Played
 
