@@ -142,6 +142,9 @@ export function notePlayback(level: "warning" | "error", text: string) {
   logPlayback(level, line).catch(() => undefined);
 }
 
+/** Keeps a failure's code, message and HTTP status, which the player's own message leaves out. */
+export const noteError = (e: any) => notePlayback("error", describeArg(e));
+
 function onMusicKitLog(record: any) {
   const level = typeof record?.level === "number" ? record.level : 0;
   if (level < WARNING) return;
@@ -198,46 +201,118 @@ export async function search(term: string, limit = 10): Promise<CatalogItem[]> {
   return out;
 }
 
-export async function playItem(item: CatalogItem): Promise<void> {
+/** How a play request stays in step with the player while it waits for Apple. */
+export interface PlayRequest {
+  /** False once something else was started or playback was stopped. */
+  current: () => boolean;
+  /** Called right before MusicKit gets the queue, which is when a DRM stall can begin. */
+  starting: () => void;
+}
+
+const RETRY_DELAYS_MS = [1000, 3000];
+const LOOKUP_TIMEOUT_MS = 10000;
+/** Songs per lookup, and lookups at a time. */
+const LOOKUP_SIZE = 100;
+const LOOKUP_PARALLEL = 3;
+
+/** HTTP status of a failed MusicKit API call (MKError keeps the response in `data`). */
+const httpStatus = (e: any): number => (typeof e?.data?.status === "number" ? e.data.status : 0);
+
+const lookupError = (code: string, message: string) => Object.assign(new Error(message), { errorCode: code });
+
+/** Failures of Apple's servers or the network that are worth another try. */
+export function isTemporary(e: any): boolean {
+  const status = httpStatus(e);
+  if (status) return status === 429 || status >= 500;
+  return (
+    e instanceof TypeError || // fetch() itself failed
+    ["REQUEST_ERROR", "NETWORK_ERROR", "SERVER_ERROR", "SERVICE_UNAVAILABLE", "QUOTA_EXCEEDED"].includes(errorCode(e))
+  );
+}
+
+/** Runs `task`, and again after a pause when Apple's answer was a temporary failure. */
+async function withRetry<T>(req: PlayRequest, task: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    if (!req.current()) throw new Error("Replaced by a newer play request");
+    try {
+      return await task();
+    } catch (e: any) {
+      if (attempt >= RETRY_DELAYS_MS.length || !isTemporary(e)) throw e;
+      notePlayback("warning", `Apple Music request failed, trying again: ${describeArg(e)}`);
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+/** One catalog lookup. Songs Apple doesn't have are simply missing from the result. */
+async function lookup(ids: string[]): Promise<any[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const res = await Promise.race([
+      instance.api.music(`/v1/catalog/${instance.storefrontId || "us"}/songs`, { ids: ids.join(",") }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(lookupError("NETWORK_ERROR", "song lookup timed out")), LOOKUP_TIMEOUT_MS);
+      }),
+    ]);
+    // MusicKit leaves `data` undefined when the body wasn't JSON.
+    if (!Array.isArray(res?.data?.data)) throw lookupError("REQUEST_ERROR", "song lookup had no JSON answer");
+    return res.data.data;
+  } catch (e) {
+    if (httpStatus(e) === 404) return [];
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The catalog songs for `ids` (no repeats), in that order, without the ones Apple doesn't have. */
+async function loadSongs(ids: string[], req: PlayRequest): Promise<any[]> {
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += LOOKUP_SIZE) batches.push(ids.slice(i, i + LOOKUP_SIZE));
+  const found = new Map<string, any>();
+  for (let i = 0; i < batches.length; i += LOOKUP_PARALLEL) {
+    const group = batches.slice(i, i + LOOKUP_PARALLEL);
+    for (const songs of await Promise.all(group.map((b) => withRetry(req, () => lookup(b))))) {
+      for (const song of songs) if (song?.id && song.attributes) found.set(song.id, song);
+    }
+  }
+  return ids.filter((id) => found.has(id)).map((id) => found.get(id));
+}
+
+export async function playItem(item: CatalogItem, req: PlayRequest): Promise<void> {
   if (!instance) throw new Error("MusicKit is not configured");
   const key = item.kind.slice(0, -1); // songs -> song
-  await instance.setQueue({ [key]: item.id, startPlaying: true });
+  await withRetry(req, () => {
+    req.starting();
+    return instance.setQueue({ [key]: item.id, startPlaying: true });
+  });
 }
 
 /**
  * Queue catalog songs in order and start at `index`, so next, previous and the end of a
  * song move through the list (a playlist or album) instead of stopping after one song.
+ *
+ * The songs are looked up here and handed to MusicKit loaded. Given only ids, MusicKit asks Apple
+ * for 16 at a time, all at once (19 requests for 300 songs), and a single empty or non-JSON answer
+ * (such as "too many requests") fails the whole queue with "Unable to read body as JSON".
  */
-export async function playSongs(ids: string[], index: number): Promise<{ skipped: number }> {
+export async function playSongs(ids: string[], index: number, req: PlayRequest): Promise<{ skipped: number }> {
   if (!instance) throw new Error("MusicKit is not configured");
-  let skipped = 0;
-  try {
-    await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
-  } catch (e) {
-    // One song Apple can't find (removed, or not sold in this country) fails the whole queue.
-    // Leave those out and queue the rest, starting from the chosen song or the next one.
-    const missing = new Set(unresolvedIds(e));
-    const keep = ids.filter((id) => !missing.has(id));
-    if (!missing.size || !keep.length) throw e;
-    skipped = ids.length - keep.length;
-    const next = ids.slice(index).find((id) => !missing.has(id));
-    index = next ? keep.indexOf(next) : 0;
-    ids = keep;
-    await instance.setQueue({ songs: ids, startWith: index, startPlaying: true });
-  }
+  // MusicKit keeps one entry per song id, so a repeated song would shift the start position.
+  const unique = [...new Set(ids)];
+  const songs = await loadSongs(unique, req);
+  if (!req.current()) throw new Error("Replaced by a newer play request");
+  if (!songs.length) throw lookupError("NOT_FOUND", "None of these songs could be found");
+  // Start at the chosen song, or the next one Apple has.
+  const position = new Map<string, number>(songs.map((s, i) => [s.id, i]));
+  const start = ids.slice(index).find((id) => position.has(id));
+  const at = start === undefined ? 0 : position.get(start)!;
+  req.starting();
+  await instance.setQueue({ items: songs, startWith: at, startPlaying: true });
   // If this MusicKit build ignores startWith, move to the chosen song ourselves.
   const pos = instance.queue?.position;
-  if (index > 0 && typeof pos === "number" && pos !== index) await instance.changeToMediaAtIndex(index);
-  return { skipped };
-}
-
-/** The song ids in MusicKit's "One or more items could not be resolved: 1, 2" error. */
-export function unresolvedIds(e: any): string[] {
-  if (errorCode(e) !== "NOT_FOUND") return [];
-  if (Array.isArray(e?.data)) return e.data.map((d: any) => String(d?.id)).filter(Boolean);
-  const text = String(e?.message ?? e ?? "");
-  const at = text.indexOf("resolved:");
-  return at < 0 ? [] : (text.slice(at).match(/\d+/g) ?? []);
+  if (at > 0 && typeof pos === "number" && pos !== at) await instance.changeToMediaAtIndex(at);
+  return { skipped: unique.length - songs.length };
 }
 
 /** MusicKit's reason for an error (MKError.errorCode), e.g. CONTENT_RESTRICTED. */
@@ -250,6 +325,8 @@ export function errorCode(e: any): string {
 
 /** A short explanation of why a song didn't play. */
 export function describeError(e: any, title: string): string {
+  if ([401, 403].includes(httpStatus(e))) return "Your Apple Music sign-in has expired. Sign in again in Settings.";
+  if (isTemporary(e)) return "Apple Music isn't responding right now.";
   switch (errorCode(e)) {
     case "CONTENT_RESTRICTED":
       return `Apple Music wouldn't play “${title}” because it's marked explicit.`;
@@ -260,6 +337,8 @@ export function describeError(e: any, title: string): string {
       return `“${title}” isn't available in your country.`;
     default: {
       const text = String(e?.description ?? e?.message ?? e ?? "");
+      // MusicKit's internal errors can carry whole request addresses: those only go to the log.
+      if (/https?:\/\//.test(text)) return "Apple Music couldn't play this.";
       return text || "Apple Music playback failed (DRM may be unsupported)";
     }
   }

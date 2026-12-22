@@ -196,6 +196,11 @@ class Player {
     return q?.currentItem?.id ?? q?.items?.[q?.position]?.id;
   }
 
+  /** Counts everything we start or stop, so a slow Apple Music start can tell it was replaced. */
+  private startId = 0;
+  /** Starts the last request again, when Apple Music never got as far as a queue. */
+  private retryStart: (() => void) | null = null;
+
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
   /** The song last restarted for stalling, so a song that stalls again is skipped instead. */
   private stalledSong = "";
@@ -349,6 +354,8 @@ class Player {
   }
 
   private async start(track: Track) {
+    this.startId++;
+    this.retryStart = null;
     if (this.state.track?.source === "applemusic") mk.get()?.stop();
     this.persist(true);
     this.set({ track, position: track.startAt ?? 0, duration: track.duration ?? 0, error: null, buffering: true });
@@ -399,18 +406,19 @@ class Player {
 
   /** Hand playback over to MusicKit (full Apple Music tracks). */
   playAppleMusic(item: mk.CatalogItem) {
-    return this.startAppleMusic(item, () => mk.playItem(item));
+    return this.startAppleMusic(item, (req) => mk.playItem(item, req));
   }
 
   /** Play full Apple Music songs in order from `index`, as MusicKit's queue. */
   playAppleMusicList(items: mk.CatalogItem[], index: number) {
     const item = items[index];
     if (!item) return Promise.resolve();
-    return this.startAppleMusic(item, () =>
+    return this.startAppleMusic(item, (req) =>
       mk
         .playSongs(
           items.map((i) => i.id),
           index,
+          req,
         )
         .then(({ skipped }) => {
           if (!skipped) return;
@@ -420,7 +428,10 @@ class Player {
     );
   }
 
-  private async startAppleMusic(item: mk.CatalogItem, play: () => Promise<void>) {
+  private async startAppleMusic(item: mk.CatalogItem, play: (req: mk.PlayRequest) => Promise<void>) {
+    const id = ++this.startId;
+    const current = () => this.startId === id;
+    this.retryStart = null;
     this.audio.pause();
     this.queue = [];
     this.queueIndex = -1;
@@ -439,14 +450,29 @@ class Player {
     });
     const music = mk.get();
     if (music) music.volume = this.state.volume;
-    this.watchStall();
+    const oldQueue = music?.queue;
     try {
-      await play();
-      this.applyMusicKitModes();
+      await play({
+        current,
+        // Looking songs up has its own time limit; only MusicKit loading the queue can stall.
+        starting: () => {
+          this.clearStall();
+          this.watchStall();
+        },
+      });
+      if (current()) this.applyMusicKitModes();
     } catch (e) {
+      if (!current()) return; // something else was started, or playback stopped, meanwhile
       // Skip on only when MusicKit holds the new queue; otherwise it would play the old one.
-      if (this.currentMusicKitId() === item.id) this.musicKitFailed(e);
-      else this.set({ buffering: false, playing: false, error: mk.describeError(e, item.title) });
+      if (music?.queue !== oldQueue && this.currentMusicKitId() === item.id) this.musicKitFailed(e);
+      else {
+        this.clearStall();
+        mk.noteError(e);
+        music?.stop(); // a previous song may still be playing
+        this.retryStart = () => void this.startAppleMusic(item, play);
+        const hint = mk.isTemporary(e) ? " Press Play to try again." : "";
+        this.set({ buffering: false, playing: false, error: mk.describeError(e, item.title) + hint });
+      }
     }
   }
 
@@ -456,7 +482,8 @@ class Player {
 
   toggle() {
     if (!this.state.track) return;
-    if (this.isMK) {
+    if (this.retryStart) this.retryStart();
+    else if (this.isMK) {
       const m = mk.get();
       this.state.playing ? m?.pause() : m?.play();
     } else {
@@ -481,7 +508,8 @@ class Player {
   }
 
   next() {
-    if (this.isMK) mk.get()?.skipToNextItem();
+    if (this.retryStart) this.retryStart(); // MusicKit still holds an older queue
+    else if (this.isMK) mk.get()?.skipToNextItem();
     else if (this.queue.length) {
       const last = this.queueIndex + 1 >= this.queue.length;
       void this.playQueued(last ? (this.state.repeat === "all" ? 0 : this.queueIndex) : this.queueIndex + 1);
@@ -490,7 +518,8 @@ class Player {
   }
 
   previous() {
-    if (this.isMK) mk.get()?.skipToPreviousItem();
+    if (this.retryStart) this.retryStart();
+    else if (this.isMK) mk.get()?.skipToPreviousItem();
     else if (this.queue.length) {
       if (this.audio.currentTime > 3) this.seek(0);
       else void this.playQueued(Math.max(this.queueIndex - 1, 0));
@@ -518,6 +547,8 @@ class Player {
   }
 
   stop() {
+    this.startId++;
+    this.retryStart = null;
     this.persist(true);
     this.audio.pause();
     this.audio.removeAttribute("src");
@@ -526,7 +557,7 @@ class Player {
     this.clearStall();
     this.queue = [];
     this.unshuffled = null;
-    this.set({ track: null, playing: false, position: 0, duration: 0, buffering: false });
+    this.set({ track: null, playing: false, position: 0, duration: 0, buffering: false, error: null });
   }
 }
 
