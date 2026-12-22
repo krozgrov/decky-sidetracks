@@ -72,15 +72,7 @@ const FAKE_DECK_MUSICKIT = `
     addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
     async setQueue(o) {
       window.__mkQueues.push(o);
-      const ids = o.songs || [o.song || o.playlist || o.album];
-      // Like MusicKit: an id the catalog can't resolve fails the whole queue.
-      const missing = ids.filter((id) => window.__mkMissing.includes(id));
-      if (missing.length) {
-        const e = new Error("One or more items could not be resolved: " + missing.join(", "));
-        e.errorCode = "NOT_FOUND";
-        e.data = missing.map((id) => ({ id }));
-        throw e;
-      }
+      const ids = o.items ? o.items.map((s) => s.id) : [o.song || o.playlist || o.album];
       const items = ids.map((id) => ({ id }));
       this.queue = { position: o.startWith || 0, items, length: items.length };
       this._go();
@@ -108,6 +100,17 @@ const FAKE_DECK_MUSICKIT = `
       this.playbackState = 2;
       fire("playbackStateDidChange");
     },
+    api: {
+      // Like MusicKit's: rejects on an HTTP error, and leaves data undefined when the body isn't JSON.
+      async music(path, query) {
+        window.__mkLookups.push({ path, ids: query.ids });
+        const failure = window.__mkLookupFailures.shift();
+        if (failure === "not json") return { data: undefined };
+        if (failure) throw Object.assign(new Error("HTTP " + failure), { errorCode: "NETWORK_ERROR", data: { status: failure } });
+        const ids = query.ids.split(",").filter((id) => !window.__mkMissing.includes(id));
+        return { data: { data: ids.map((id) => ({ id, type: "songs", attributes: { name: titles[id] } })) } };
+      },
+    },
     async changeToMediaAtIndex(i) { this.queue.position = i; this._go(); },
     async skipToNextItem() {
       if (this.queue.position < this.queue.items.length - 1) { this.queue.position++; this._go(); }
@@ -121,6 +124,8 @@ const FAKE_DECK_MUSICKIT = `
   window.__mkStall = [];
   window.__mkSeeks = [];
   window.__mkQueues = [];
+  window.__mkLookups = [];
+  window.__mkLookupFailures = [];
   window.__mkMissing = [];
   window.__mkRestricted = [];
   window.__mk = music;
@@ -590,7 +595,7 @@ const scenarios = {
     if (!(await ctx.page.evaluate(() => window.__mk.autoplayEnabled))) throw new Error("autoplay not turned on");
     let queues = await ctx.page.evaluate(() => window.__mkQueues);
     const q = queues[queues.length - 1];
-    if (JSON.stringify(q.songs) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
+    if (JSON.stringify(q.items.map((s) => s.id)) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
       throw new Error(`playlist not queued in MusicKit: ${JSON.stringify(q)}`);
     }
     await ctx.page.getByRole("button", { name: "Previous" }).click();
@@ -628,7 +633,7 @@ const scenarios = {
     await np.getByText("Exit Ramp").waitFor();
     queues = await ctx.page.evaluate(() => window.__mkQueues);
     const last = queues[queues.length - 1];
-    if (JSON.stringify(last.songs) !== JSON.stringify(["902"]) || last.startWith !== 0) {
+    if (JSON.stringify(last.items.map((s) => s.id)) !== JSON.stringify(["902"]) || last.startWith !== 0) {
       throw new Error(`missing song not dropped: ${JSON.stringify(last)}`);
     }
     await ctx.page.waitForFunction(() => window.__toasts.some((t) => /1 song isn't available/.test(t.body)));
@@ -647,6 +652,59 @@ const scenarios = {
     await ctx.page.waitForTimeout(300);
     if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
     if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
+    return ctx;
+  },
+
+  async "music library: a failed song lookup is retried, then explained"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    await tab(ctx.page, "Music");
+    await ctx.page.getByRole("button", { name: "Playlists" }).click();
+    await ctx.page.getByText("Road Trip").click();
+    const np = ctx.page.locator('section[data-panel="Now Playing"]');
+    const playAll = () => ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    const lookups = () => ctx.page.evaluate(() => window.__mkLookups.length);
+    const failWith = (list) => ctx.page.evaluate((l) => (window.__mkLookupFailures = l), list);
+    await ctx.page.clock.install();
+    // "Too many requests", then an answer that isn't JSON: both are tried again and the song plays.
+    await failWith([429, "not json"]);
+    await playAll();
+    await ctx.page.clock.runFor(1500);
+    await ctx.page.clock.runFor(3500);
+    await ctx.page.waitForFunction(() => window.__mk.playbackState === 2 && window.__mkQueues.length === 1);
+    if ((await lookups()) !== 3) throw new Error(`expected 3 lookups: ${await lookups()}`);
+    if (await np.getByText(/isn't responding/).count()) throw new Error("error shown after a retry worked");
+    // Something else started while waiting to try again: the old request must not take over.
+    await failWith([503]);
+    await playAll();
+    await ctx.page.waitForFunction(() => window.__mkLookups.length === 4);
+    await ctx.page.getByText("Exit Ramp").last().click();
+    await ctx.page.waitForFunction(() => window.__mkQueues.length === 2);
+    await ctx.page.clock.runFor(5000);
+    await np.getByText("Exit Ramp").waitFor();
+    if ((await ctx.page.evaluate(() => window.__mkQueues.length)) !== 2) throw new Error("replaced request still queued");
+    // Apple keeps failing: a readable reason without the web address, and Play starts it again.
+    await failWith([502, 502, 502]);
+    await playAll();
+    await ctx.page.clock.runFor(1500);
+    await ctx.page.clock.runFor(3500);
+    await np.getByText("Apple Music isn't responding right now. Press Play to try again.").waitFor();
+    if (/https?:/.test(await np.innerText())) throw new Error("web address shown to the user");
+    await np.getByRole("button").nth(1).click();
+    await ctx.page.waitForFunction(() => window.__mkQueues.length === 3);
+    await np.getByText("Highway Song").waitFor();
+    if (await np.getByText(/isn't responding/).count()) throw new Error("error left on screen after Play");
+    if (!/trying again: .*status 429/.test(ctx.backend.log)) throw new Error(`HTTP status not logged: ${ctx.backend.log}`);
+    // A refused sign-in isn't retried.
+    const before = await lookups();
+    await failWith([401]);
+    await playAll();
+    await np.getByText(/sign-in has expired/).waitFor();
+    if ((await lookups()) !== before + 1) throw new Error("expired sign-in retried");
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },
 

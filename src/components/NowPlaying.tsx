@@ -26,7 +26,7 @@ export function NowPlaying() {
       </PanelSectionRow>
       {s.error ? (
         <PanelSectionRow>
-          <div style={{ color: "#ff6b6b", fontSize: 12 }}>{s.error}</div>
+          <div style={{ color: "#ff6b6b", fontSize: 12, overflowWrap: "anywhere" }}>{s.error}</div>
         </PanelSectionRow>
       ) : null}
       <PanelSectionRow>

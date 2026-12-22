@@ -160,6 +160,12 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
     `log_playback`. Only the message, error code and HTTP status are kept, and JWTs, URL queries
     and long base64 runs are replaced first: MusicKit's logged objects can carry both tokens.
 
+  - Given song ids, MusicKit's `setQueue` looks them up 16 at a time, all at once, ignores the HTTP
+    status and fails the whole queue with "Unable to read body as JSON for https://…" if one answer
+    is empty or HTML (429, 5xx, 401). So `playSongs` in `musickit.ts` looks songs up itself with
+    `instance.api.music`, 100 at a time, retries temporary failures and hands MusicKit the loaded
+    songs as `items`. The failed request's HTTP status goes to Diagnostics and the Decky log.
+
   30-second previews and podcasts are plain audio files and need neither an account nor DRM.
 
 ## 7a. Phone sign-in (QR code)
