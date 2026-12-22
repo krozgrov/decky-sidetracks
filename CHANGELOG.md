@@ -3,6 +3,15 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.8.4 – Playlist playback fix
+
+- Fixed playlists stopping at 0:00 with "Unable to read body as JSON for https://…". SideTracks now
+  looks up a playlist's songs in fewer requests and tries again when Apple Music doesn't answer
+  properly.
+- If Apple Music still isn't responding, the panel says so in plain words, and **Play** tries again.
+  **Settings → Diagnostics** and the Decky log show the error code Apple sent.
+- A song that appears twice in a playlist no longer makes playback start at the wrong song.
+
 ## v0.8.3 – Buffering fix
 
 - Fixed songs getting stuck on buffering after a long listening session. If a full-length song
