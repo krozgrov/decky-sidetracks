@@ -32,7 +32,8 @@ diagnostics). Decky's own event loop is asyncio, which depends on `socket`, so b
 bundled. No `http.server`, `hmac` or `secrets`. `tests/test_backend.py` enforces the allowlist.
 Settings hold the Apple Music sign-in, so `settings.json` is owner-only (0600). On load the
 plugin also tightens copies left in the folders older versions used (`decky-sidetrack`,
-`decky-apple-music`).
+`decky-apple-music`), and once it has its own settings file it takes the sign-in out of them, so
+signing out leaves no copy behind.
 
 ## 2. The `decky` module
 
@@ -86,6 +87,14 @@ itself, so a hostile feed could aim them at the user's router or other home serv
   `mzstatic.com`, `checkDestination` before it's drawn (`src/components/Artwork.tsx`); hosts that
   passed recently are drawn at once. Its normalized `href` is used, which can't contain a quote
   or line break, so it can't escape `url("…")`.
+
+Feed text also reaches the backend: episode ids (`get_progress`), titles and addresses
+(`save_progress`) and host names (`check_host`). Decky's UI and backend talk over one WebSocket shared by
+all plugins, which closes when a message reaches 4 MiB (aiohttp's default; Decky 3.3.1 and 4.0.0). The UI
+then resends every unanswered call on each reconnect, so one oversized call cuts off every plugin until
+Steam's UI reloads. `src/lib/feed.ts` limits titles, ids and addresses, `allowedUrl` refuses addresses over
+4096 characters and host names over 253, and `save_progress` limits them again. The UI harness fails any
+scenario that sends the backend more than 2 MiB at once.
 
 What the plugin can't do: Decky's proxy follows redirects itself, and it and Steam's browser
 resolve names again after the check. A feed host that redirects to, or briefly re-resolves to
