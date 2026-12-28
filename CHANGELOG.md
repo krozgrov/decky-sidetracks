@@ -3,6 +3,13 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.10.2 – Safer podcasts and sign-out
+
+- A broken or malicious podcast feed with a huge title, episode ID or address can no longer cut off
+  Decky's connection for all your plugins.
+- Signing out now also removes your Apple Music sign-in from settings left behind by the plugin's
+  earlier names. If you've already signed out, this happens the next time SideTracks loads.
+
 ## v0.10.1 – Apple Podcasts import moves to Settings
 
 - **Import from Apple Podcasts** (beta) is now in **Settings**. Do both steps again whenever you want to
