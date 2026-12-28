@@ -20,6 +20,8 @@ import {
 } from "../lib/backend";
 import { orderEpisodes } from "../lib/feed";
 import { formatTime, player } from "../lib/player";
+import { ApplePodcastsImport } from "./ApplePodcastsImport";
+import { ArtworkRow } from "./ArtworkRow";
 import { ListRow } from "./ListRow";
 import { CATEGORY_ROWS, PodcastCategories } from "./PodcastCategories";
 
@@ -166,10 +168,15 @@ export function PodcastsTab() {
   const [heading, setHeading] = useState("");
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Podcast | null>(null);
+  const [viewAll, setViewAll] = useState(false);
   const [recent, setRecent] = useState<HistoryItem[]>([]);
 
-  useEffect(() => {
+  const loadLibrary = () => {
     withTimeout(getSubscriptions()).then(setLibrary).catch(() => setLibrary((l) => l ?? []));
+  };
+
+  useEffect(() => {
+    loadLibrary();
     getContinueListening().then(setRecent).catch(() => undefined);
   }, [open]);
 
@@ -188,6 +195,23 @@ export function PodcastsTab() {
 
   if (open) return <EpisodeList podcast={open} onBack={() => setOpen(null)} />;
 
+  if (viewAll) {
+    return (
+      <PanelSection title="Your Library">
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setViewAll(false)}>
+            ← Back
+          </ButtonItem>
+        </PanelSectionRow>
+        {library?.map((p) => (
+          <PanelSectionRow key={p.feedUrl}>
+            <ListRow artwork={p.artwork} title={p.title} subtitle={p.artist} onClick={() => setOpen(p)} />
+          </PanelSectionRow>
+        ))}
+      </PanelSection>
+    );
+  }
+
   return (
     <>
       {recent.length ? (
@@ -200,26 +224,34 @@ export function PodcastsTab() {
         </PanelSection>
       ) : null}
 
+      {library?.length ? (
+        <ArtworkRow
+          title="Your Library"
+          large
+          tiles={library.map((p) => ({ title: p.title, artwork: p.artwork, onClick: () => setOpen(p) }))}
+        >
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => setViewAll(true)}>
+              View all
+            </ButtonItem>
+          </PanelSectionRow>
+        </ArtworkRow>
+      ) : (
+        <PanelSection title="Your Library">
+          <PanelSectionRow>
+            <div style={{ fontSize: 12, opacity: 0.7 }}>Open a show and choose “Add to library” to keep it here.</div>
+          </PanelSectionRow>
+        </PanelSection>
+      )}
+
+      <ApplePodcastsImport onImported={loadLibrary} />
+
       <PodcastCategories
         library={library}
         rows={categoryRows}
         onMore={() => setCategoryRows((n) => n + CATEGORY_ROWS)}
         onOpen={setOpen}
       />
-
-      <PanelSection title="Your Library">
-        {!library?.length ? (
-          <PanelSectionRow>
-            <div style={{ fontSize: 12, opacity: 0.7 }}>Open a show and choose “Add to library” to keep it here.</div>
-          </PanelSectionRow>
-        ) : (
-          library.map((p) => (
-            <PanelSectionRow key={p.feedUrl}>
-              <ListRow artwork={p.artwork} title={p.title} subtitle={p.artist} onClick={() => setOpen(p)} />
-            </PanelSectionRow>
-          ))
-        )}
-      </PanelSection>
 
       <PanelSection title="Find podcasts">
         <PanelSectionRow>

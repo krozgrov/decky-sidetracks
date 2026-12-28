@@ -125,11 +125,21 @@ export function podcastChart(genre?: number): Promise<ChartShow[]> {
 }
 
 export async function lookupPodcast(id: string): Promise<Podcast> {
-  const q = new URLSearchParams({ id, entity: "podcast", country });
-  const data = await getJson<{ results?: any[] }>(`${ITUNES_LOOKUP}?${q}`);
-  const show = data.results?.find((r) => String(r.collectionId) === id && r.feedUrl);
+  const [show] = await lookupPodcasts([id]);
   if (!show) throw new Error("This show has no public feed, so SideTracks can't play it.");
-  return toPodcast(show);
+  return show;
+}
+
+/** The shows with these Apple ids, in the same order, without those that have no public feed. */
+export async function lookupPodcasts(ids: string[]): Promise<Podcast[]> {
+  const BATCH = 100;
+  const byId = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const q = new URLSearchParams({ id: ids.slice(i, i + BATCH).join(","), entity: "podcast", country });
+    const data = await getJson<{ results?: any[] }>(`${ITUNES_LOOKUP}?${q}`);
+    for (const r of data.results ?? []) if (r.feedUrl) byId.set(String(r.collectionId), r);
+  }
+  return ids.filter((id) => byId.has(id)).map((id) => toPodcast(byId.get(id)));
 }
 
 const PODCASTS_GENRE = 26; // the parent of every podcast genre
