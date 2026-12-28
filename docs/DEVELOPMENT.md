@@ -86,6 +86,7 @@ Quick Access Menu (React, @decky/ui)
 | `src/lib/musickit.ts` | Loads and wraps MusicKit JS |
 | `src/lib/library.ts` | Your Apple Music library (Apple Music API) |
 | `src/components/*` | Quick Access Menu UI |
+| `src/components/ApplePodcastsImport.tsx` | Settings → Import from Apple Podcasts |
 | `src/components/FullLengthSongs.tsx` | Settings → Full-length songs (Widevine for Steam's browser) |
 | `tools/generate_developer_token.py` | Makes a MusicKit developer token from your `.p8` key |
 | `tests/` | Backend unit tests and the end-to-end UI harness (`tests/ui`) |

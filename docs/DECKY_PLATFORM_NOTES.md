@@ -214,6 +214,9 @@ token (checked December 2026). So `src/lib/applePodcasts.ts` reads the list from
 - The script returns show names and ids only. It must not read cookies, storage or tokens.
 - `/library/shows` can't be opened by address; the page's own **Shows** link has to be clicked, and it
   exists only when signed in. More shows load when the scrolling panel reaches its very end.
+- Confirmed on a Steam Deck in December 2026: password sign-in completes in Steam's browser, though Apple
+  answered "There was an error. Please try later" on one try first. A passkey from another device
+  (QR code, needs Bluetooth on both) hung at "Connecting…".
 - Apple can change this page at any time. The import only adds shows, so a failure loses nothing.
 
 ## 8. Packaging and distribution

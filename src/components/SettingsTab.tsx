@@ -18,6 +18,7 @@ import {
 import { checkSignIn } from "../lib/library";
 import { newPairingKey, openSealedToken } from "../lib/pairing";
 import { player } from "../lib/player";
+import { ApplePodcastsImport } from "./ApplePodcastsImport";
 import { FullLengthSongs } from "./FullLengthSongs";
 import { PhoneSigninModal } from "./PhoneSignin";
 import * as mk from "../lib/musickit";
@@ -237,6 +238,7 @@ export function SettingsTab() {
         ) : null}
       </PanelSection>
       <FullLengthSongs />
+      <ApplePodcastsImport />
       <PanelSection title="Diagnostics">
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={diagBusy} onClick={runDiagnostics}>
