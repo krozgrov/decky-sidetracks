@@ -3,6 +3,13 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.10.1 – Apple Podcasts import moves to Settings
+
+- **Import from Apple Podcasts** (beta) is now in **Settings**. Do both steps again whenever you want to
+  bring in shows you've followed since.
+- The import now suggests signing in to Apple with your password, because a passkey from another
+  device may not connect.
+
 ## v0.10.0 – Import your Apple Podcasts shows
 
 - **Beta**: add the shows you follow in Apple Podcasts to **Your Library**. In the Podcasts tab, open

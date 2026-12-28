@@ -22,6 +22,13 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.10.1 – Apple Podcasts import moves to Settings
+
+- **Import from Apple Podcasts** (beta) is now in **Settings**. Do both steps again whenever you want to
+  bring in shows you've followed since.
+- The import now suggests signing in to Apple with your password, because a passkey from another
+  device may not connect.
+
 ### v0.10.0 – Import your Apple Podcasts shows
 
 - **Beta**: add the shows you follow in Apple Podcasts to **Your Library**. In the Podcasts tab, open
@@ -30,15 +37,6 @@ If you find SideTracks useful, consider supporting development:
   password or sign-in.
 - **Your Library** is now near the top of the Podcasts tab as an artwork row. Select **View all** for
   the full list.
-
-### v0.9.0 – Full podcast library and categories
-
-- Shows now list every episode in their feed, not only the latest 60. More episodes load as you
-  scroll, or select **Show more episodes**. Some publishers only keep recent episodes in their feed.
-- Choose **Newest first** or **Oldest first** for each show, so you can start a story from the
-  beginning. SideTracks remembers your choice.
-- The Podcasts tab has artwork rows for **Top Podcasts** and categories such as **Comedy** and
-  **Fiction**. Genres of the shows in your library come first. No sign-in needed.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
@@ -50,7 +48,7 @@ Earlier releases are in the [changelog](CHANGELOG.md).
   Genres of the shows in your library come first. No sign-in needed.
 - Search for any show
 - Add shows to **Your Library**, near the top of the Podcasts tab, or import the ones you follow in
-  Apple Podcasts (beta)
+  Apple Podcasts (beta) from **Settings → Import from Apple Podcasts**
 - Browse every episode in a show's feed, newest or oldest first. SideTracks remembers the order for
   each show, so you can start a story from the beginning.
 - **Continue listening** picks up exactly where you stopped
@@ -157,6 +155,8 @@ Include the output of **Settings → Run diagnostics** in SideTracks.
 
 - **Nothing loads.** Check that your Deck is online. **Settings → Run diagnostics** shows what's
   working.
+- **Apple Podcasts sign-in fails during the import.** Sign in with your password instead of a passkey
+  from another device. If Apple says "There was an error", close the page, open it again and retry once.
 - **Songs still stop at 30 seconds.** Check the **Full-length songs** switch in Settings says
   **On.**, and **Settings → Run diagnostics** shows **Widevine DRM: available** and **MusicKit
   signed in: yes**. After a Steam update, choose **Update Widevine** if it's offered, or update

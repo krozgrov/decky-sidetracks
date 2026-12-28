@@ -20,7 +20,6 @@ import {
 } from "../lib/backend";
 import { orderEpisodes } from "../lib/feed";
 import { formatTime, player } from "../lib/player";
-import { ApplePodcastsImport } from "./ApplePodcastsImport";
 import { ArtworkRow } from "./ArtworkRow";
 import { ListRow } from "./ListRow";
 import { CATEGORY_ROWS, PodcastCategories } from "./PodcastCategories";
@@ -171,12 +170,8 @@ export function PodcastsTab() {
   const [viewAll, setViewAll] = useState(false);
   const [recent, setRecent] = useState<HistoryItem[]>([]);
 
-  const loadLibrary = () => {
-    withTimeout(getSubscriptions()).then(setLibrary).catch(() => setLibrary((l) => l ?? []));
-  };
-
   useEffect(() => {
-    loadLibrary();
+    withTimeout(getSubscriptions()).then(setLibrary).catch(() => setLibrary((l) => l ?? []));
     getContinueListening().then(setRecent).catch(() => undefined);
   }, [open]);
 
@@ -239,12 +234,12 @@ export function PodcastsTab() {
       ) : (
         <PanelSection title="Your Library">
           <PanelSectionRow>
-            <div style={{ fontSize: 12, opacity: 0.7 }}>Open a show and choose “Add to library” to keep it here.</div>
+            <div style={{ fontSize: 12, opacity: 0.7 }}>
+              Open a show and choose “Add to library” to keep it here, or import the shows you follow in Settings.
+            </div>
           </PanelSectionRow>
         </PanelSection>
       )}
-
-      <ApplePodcastsImport onImported={loadLibrary} />
 
       <PodcastCategories
         library={library}

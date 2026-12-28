@@ -6,7 +6,7 @@ import { getSubscriptions, lookupPodcasts, subscribe } from "../lib/backend";
 const count = (n: number) => `${n} ${n === 1 ? "show" : "shows"}`;
 
 /** Adds the shows followed in Apple Podcasts to the library. Never removes any. */
-export function ApplePodcastsImport({ onImported }: { onImported: () => void }) {
+export function ApplePodcastsImport() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +33,6 @@ export function ApplePodcastsImport({ onImported }: { onImported: () => void }) 
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
     } finally {
-      onImported();
       setBusy(false);
     }
   };
@@ -41,14 +40,20 @@ export function ApplePodcastsImport({ onImported }: { onImported: () => void }) 
   return (
     <PanelSection title="Import from Apple Podcasts (beta)">
       <PanelSectionRow>
+        <div style={{ fontSize: 12, opacity: 0.75 }}>
+          Adds the shows you follow to Your Library. Do both steps again to bring in new ones.
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
         <ButtonItem
           layout="below"
+          description="If Apple asks you to sign in, use your password. A passkey from another device may not connect."
           onClick={() => {
             Navigation.CloseSideMenus();
             Navigation.NavigateToExternalWeb(APPLE_PODCASTS_URL);
           }}
         >
-          1. Open Apple Podcasts and sign in
+          1. Open Apple Podcasts
         </ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>

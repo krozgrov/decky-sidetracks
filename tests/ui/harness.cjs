@@ -618,9 +618,11 @@ const scenarios = {
     const status = (text) => page.getByTestId("apple-podcasts-status").filter({ hasText: text }).waitFor({ timeout: 20000 });
     const count = () => page.getByRole("button", { name: "2. Add the shows I follow" }).click();
 
+    if (await page.getByText("Import from Apple Podcasts").count()) throw new Error("the import is still in the Podcasts tab");
+    await tab(page, "Settings");
     await count();
     await status("isn't open");
-    await page.getByRole("button", { name: "1. Open Apple Podcasts and sign in" }).click();
+    await page.getByRole("button", { name: "1. Open Apple Podcasts" }).click();
     await apple.goto(await page.evaluate(() => window.__opened));
     const list = async () => (pages = [{ title: "Elsewhere", url: "https://example.com/?u=https://podcasts.apple.com" }, { title: await apple.title(), url: apple.url() }]);
     await list();
@@ -633,11 +635,12 @@ const scenarios = {
     const titles = () => ctx.backend.settingsFile().subscriptions.map((s) => s.title);
     const expected = ["Followed 0", ...Array.from({ length: 72 }, (_, i) => `Followed ${i + 3}`), "Followed 1"];
     if (titles().join() !== expected.join()) throw new Error(`library: ${titles()}`);
-    await page.locator('section[data-panel="Your Library"]').getByText("Followed 74").waitFor();
     await count(); // again: nothing twice
     await status("Found 75 shows, added 0.");
     if (titles().length !== 74) throw new Error(`library has ${titles().length} shows`);
     clearInterval(following);
+    await tab(page, "Podcasts");
+    await page.locator('section[data-panel="Your Library"]').getByText("Followed 74").waitFor();
     await apple.close();
     return ctx;
   },
