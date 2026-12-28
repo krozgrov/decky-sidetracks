@@ -22,21 +22,19 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.10.2 – Safer podcasts and sign-out
+
+- A broken or malicious podcast feed with a huge title, episode ID or address can no longer cut off
+  Decky's connection for all your plugins.
+- Signing out now also removes your Apple Music sign-in from settings left behind by the plugin's
+  earlier names. If you've already signed out, this happens the next time SideTracks loads.
+
 ### v0.10.1 – Apple Podcasts import moves to Settings
 
 - **Import from Apple Podcasts** (beta) is now in **Settings**. Do both steps again whenever you want to
   bring in shows you've followed since.
 - The import now suggests signing in to Apple with your password, because a passkey from another
   device may not connect.
-
-### v0.10.0 – Import your Apple Podcasts shows
-
-- **Beta**: add the shows you follow in Apple Podcasts to **Your Library**. In the Podcasts tab, open
-  Apple Podcasts and sign in on Apple's own page, then select **Add the shows I follow**. Run it again
-  after you follow new shows. SideTracks reads only the names and IDs of your shows, never your
-  password or sign-in.
-- **Your Library** is now near the top of the Podcasts tab as an artwork row. Select **View all** for
-  the full list.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 

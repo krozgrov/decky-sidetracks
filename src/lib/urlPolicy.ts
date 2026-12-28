@@ -14,6 +14,10 @@ import { callable } from "@decky/api";
 
 export class BlockedUrlError extends Error {}
 
+/** Longer addresses aren't real, and a huge one would overload Decky's connection (see feed.ts). */
+export const MAX_URL_CHARS = 4096;
+const MAX_HOST_CHARS = 253; // DNS's own limit
+
 const LOCAL_SUFFIXES = [
   ".localhost",
   ".local",
@@ -63,6 +67,7 @@ function publicV6(host: string): boolean {
 
 /** Rejects an address that names a local or private destination outright. Returns it normalized. */
 export function allowedUrl(raw: string): URL {
+  if (raw.length > MAX_URL_CHARS) throw new BlockedUrlError("This web address is too long.");
   let u: URL;
   try {
     u = new URL(raw);
@@ -73,6 +78,7 @@ export function allowedUrl(raw: string): URL {
   if (u.username || u.password) throw new BlockedUrlError("Addresses with a user name or password aren't allowed");
   // The URL parser already turns 2130706433, 0x7f.1 and similar into dotted IPv4.
   const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.length > MAX_HOST_CHARS) throw new BlockedUrlError("This web address has no valid host.");
   const local = `${host} is on your local network, so SideTracks won't open it.`;
   if (host.startsWith("[")) {
     if (!publicV6(host.slice(1, -1))) throw new BlockedUrlError(local);

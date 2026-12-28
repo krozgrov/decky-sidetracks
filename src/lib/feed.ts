@@ -3,6 +3,7 @@
  * because Decky's bundled Python has no XML modules.
  */
 import type { Episode, Feed } from "./backend";
+import { MAX_URL_CHARS } from "./urlPolicy";
 
 const NS_ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd";
 
@@ -15,6 +16,17 @@ function itunes(el: Element, name: string): Element | undefined {
 }
 
 const text = (el?: Element) => (el?.textContent ?? "").trim();
+
+/**
+ * Longest title and episode id taken from a feed. Both are sent to the backend, and Decky drops its
+ * connection for every plugin when one message reaches 4 MiB, then resends it on each reconnect.
+ */
+const MAX_TITLE = 500;
+const MAX_GUID = 1024;
+
+const title = (el?: Element) => text(el).slice(0, MAX_TITLE);
+/** An address, or "" when it's too long to be a real one. */
+const address = (raw?: string | null) => (raw && raw.length <= MAX_URL_CHARS ? raw : "");
 
 /** Feed text often contains escaped HTML; reduce it to plain text. */
 export function plainText(html: string, limit = 600): string {
@@ -53,30 +65,33 @@ export function parseFeed(xml: string): Feed {
   const channel = doc.documentElement.localName === "rss" ? child(doc.documentElement, "channel") : undefined;
   if (!channel) throw new Error("Not an RSS podcast feed");
 
-  const channelArt = itunes(channel, "image")?.getAttribute("href") || text(child(child(channel, "image") ?? channel, "url"));
+  const channelArt =
+    address(itunes(channel, "image")?.getAttribute("href")) || address(text(child(child(channel, "image") ?? channel, "url")));
 
   const episodes: Episode[] = [];
   for (const item of Array.from(channel.children)) {
     if (item.localName !== "item" || item.namespaceURI) continue;
     const enclosure = child(item, "enclosure");
-    const url = enclosure?.getAttribute("url");
+    const url = address(enclosure?.getAttribute("url"));
     if (!url) continue;
+    const guid = text(child(item, "guid"));
     const published = Date.parse(text(child(item, "pubDate")));
     episodes.push({
-      guid: text(child(item, "guid")) || url,
-      title: text(child(item, "title")) || "Untitled",
+      // Not cut short when too long: two episodes could end up with the same id.
+      guid: guid && guid.length <= MAX_GUID ? guid : url,
+      title: title(child(item, "title")) || "Untitled",
       url,
       mime: enclosure?.getAttribute("type") || "audio/mpeg",
       published: isNaN(published) ? 0 : Math.floor(published / 1000),
       duration: parseDuration(text(itunes(item, "duration"))),
-      artwork: itunes(item, "image")?.getAttribute("href") || channelArt,
+      artwork: address(itunes(item, "image")?.getAttribute("href")) || channelArt,
       position: 0,
     });
   }
 
   return {
-    title: text(child(channel, "title")),
-    author: text(itunes(channel, "author")),
+    title: title(child(channel, "title")),
+    author: title(itunes(channel, "author")),
     artwork: channelArt,
     description: plainText(text(child(channel, "description"))),
     episodes,

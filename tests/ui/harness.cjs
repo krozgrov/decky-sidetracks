@@ -239,6 +239,9 @@ function fakeHome(widevine) {
   return home;
 }
 
+/** Decky drops its connection for every plugin when one message reaches this size. */
+const DECKY_MESSAGE_LIMIT = 4 * 1024 * 1024;
+
 class Backend {
   constructor({ dead = false, settings = null, widevine = "none" } = {}) {
     this.dead = dead;
@@ -318,7 +321,14 @@ async function startPlugin(
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
-  await page.exposeFunction("__pyCall", (method, args) => backend.call(method, args));
+  await page.exposeFunction("__pyCall", (method, args) => {
+    const size = Buffer.byteLength(JSON.stringify(args));
+    if (size > DECKY_MESSAGE_LIMIT / 2) {
+      problems.push(`${method} sent ${size} bytes to the backend, too close to Decky's limit`);
+      return new Promise(() => {});
+    }
+    return backend.call(method, args);
+  });
   backend.onEvent = (event, args) =>
     page.evaluate(([e, a]) => window.__emit(e, a), [event, args]).catch(() => {});
 
@@ -677,6 +687,34 @@ const scenarios = {
     await ctx.page.waitForTimeout(500); // give any stray request time to show up
     if (ctx.hits.proxy.some((u) => !/^https:\/\/(itunes\.apple\.com|rss\.marketingtools\.apple\.com|feeds\.example\.com)\//.test(u))) {
       throw new Error(`proxied a request it shouldn't have: ${ctx.hits.proxy.join(", ")}`);
+    }
+    return ctx;
+  },
+
+  async "podcast: a feed with huge text can't break Decky's connection"(browser) {
+    // Any message near Decky's limit lands in ctx.problems, failing the scenario.
+    const huge = "A".repeat(5 * 1024 * 1024);
+    const xml = fs
+      .readFileSync(path.join(FIX, "feed.xml"), "utf8")
+      .replace("<guid>history-ep-1</guid>", `<guid>${huge}</guid>`)
+      .replace("<title>Episode 2: The Sequel</title>",
+        `<title>Episode 2: The Sequel ${huge}</title><itunes:image href="https://${"a.".repeat(1000)}example.com/art.png"/>`)
+      .replace("</channel>", `<item><title>Unplayable</title><enclosure url="https://media.example.com/${huge}"/></item></channel>`);
+    const ctx = await startPlugin(browser, { feedXml: xml });
+    await ctx.page.getByRole("button", { name: "Browse top charts" }).click();
+    await ctx.page.getByText("Hardcore Test History").first().click();
+    // The long id gives way to the episode's address; an episode without a usable address is left out.
+    await ctx.page.getByText("Episode 1: Origins & More").click();
+    await waitForPlayback(ctx.page);
+    if (await ctx.page.getByText("Unplayable").count()) throw new Error("listed an episode with a 5 MB address");
+    await ctx.page.getByText("Episode 2: The Sequel").first().click();
+    await waitForPlayback(ctx.page);
+    await ctx.page.waitForTimeout(6000); // resume points are kept after 5 seconds
+    await ctx.page.locator('section[data-panel="Now Playing"] button').nth(3).click(); // stop
+    await ctx.page.waitForTimeout(500);
+    const saved = Object.values(ctx.backend.settingsFile().history ?? {});
+    if (saved.length !== 1 || !/^Episode 2: The Sequel A+$/.test(saved[0].title) || saved[0].title.length !== 500) {
+      throw new Error(`unexpected resume points: ${JSON.stringify(saved).slice(0, 300)}`);
     }
     return ctx;
   },

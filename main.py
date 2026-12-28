@@ -50,6 +50,7 @@ MAX_PROGRESS_ENTRIES = 500
 MAX_HISTORY_ENTRIES = 30
 FINISHED_WITHIN_SECONDS = 30  # this close to the end counts as finished (5% for short audio)
 HISTORY_FIELDS = ("title", "show", "artwork", "url", "duration", "feedUrl")
+MAX_FIELD_CHARS = 4096  # titles, ids and addresses come from podcast feeds, which anyone can write
 # Not in get_settings or set_setting. The sign-in has its own pair of calls, so it isn't part of
 # every settings read the UI makes (or anything that logs one).
 PRIVATE_KEYS = ("progress", "history", "musicUserToken")
@@ -349,6 +350,17 @@ def _write_json(path: str, data: Any) -> None:
     os.replace(tmp, path)
 
 
+def _history_fields(meta: dict[str, Any]) -> dict[str, Any]:
+    """The episode details worth keeping. Long names are cut short, long addresses left out."""
+    kept = {}
+    for k in HISTORY_FIELDS:
+        value = meta.get(k)
+        if k not in meta or (isinstance(value, str) and len(value) > MAX_FIELD_CHARS and k not in ("title", "show")):
+            continue
+        kept[k] = value[:MAX_FIELD_CHARS] if isinstance(value, str) else value
+    return kept
+
+
 def _read_json(path: str, default: Any) -> Any:
     try:
         with open(path, encoding="utf-8") as f:
@@ -376,16 +388,16 @@ class Plugin:
         path = self.settings_path
         if not os.path.exists(path):
             # Installed under the old name? Bring over the library, resume points and sign-in.
-            parent = os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR)
-            for folder in OLD_PLUGIN_FOLDERS:
-                old = os.path.join(parent, folder, "settings.json")
+            for old in self._old_settings():
                 if os.path.exists(old):
                     path = old
-                    decky.logger.info(f"Importing settings from {folder}")
+                    decky.logger.info(f"Importing settings from {old}")
                     break
+        loaded = False
         try:
             with open(path, "r", encoding="utf-8") as f:
                 self.settings.update(json.load(f))
+            loaded = True
         except FileNotFoundError:
             pass  # first run: no settings saved yet, keep defaults
         except Exception as e:  # corrupt file: keep defaults
@@ -393,14 +405,33 @@ class Plugin:
         if self.settings.get("signinPageUrl") in OLD_SIGNIN_PAGE_URLS:
             self.settings["signinPageUrl"] = DEFAULT_SETTINGS["signinPageUrl"]
         # Older versions saved with the default (often world-readable) permissions, including the
-        # copies under the plugin's old names, which still hold the sign-in after an import.
-        parent = os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR)
-        legacy = [os.path.join(parent, folder, "settings.json") for folder in OLD_PLUGIN_FOLDERS]
-        for settings_file in (self.settings_path, *legacy):
+        # copies under the plugin's old names, which hold the sign-in until it has been imported.
+        for settings_file in (self.settings_path, *self._old_settings()):
             try:
                 _owner_only(settings_file)
             except OSError as e:
                 decky.logger.warning(f"Couldn't make {settings_file} owner-only: {e}")
+        if loaded and path == self.settings_path:
+            self._forget_old_signins()
+
+    def _old_settings(self) -> list[str]:
+        """Where the plugin kept its settings under its earlier names."""
+        parent = os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR)
+        return [os.path.join(parent, folder, "settings.json") for folder in OLD_PLUGIN_FOLDERS]
+
+    def _forget_old_signins(self):
+        """Takes the Apple Music sign-in out of the old settings files, so signing out leaves no copy.
+        Only once this plugin has its own settings file: until then the old one is still needed."""
+        for path in self._old_settings():
+            if os.path.islink(path):
+                continue
+            old = _read_json(path, None)
+            if not isinstance(old, dict) or not old.get("musicUserToken"):
+                continue
+            try:
+                _write_json(path, {**old, "musicUserToken": ""})
+            except OSError as e:
+                decky.logger.warning(f"Couldn't remove the old sign-in from {path}: {e}")
 
     async def _main(self):
         self._ensure()
@@ -464,6 +495,7 @@ class Plugin:
             return False
         self.settings["musicUserToken"] = token.strip()
         self._save()
+        self._forget_old_signins()
         return True
 
     # ---------- podcast library ----------
@@ -497,6 +529,8 @@ class Plugin:
         """Remember where an episode stopped. `meta` (title, show, artwork, url,
         duration, feedUrl) puts it on the "Continue listening" list."""
         self._ensure()
+        if not isinstance(guid, str) or len(guid) > MAX_FIELD_CHARS:
+            return False
         progress = self.settings.setdefault("progress", {})
         history = self.settings.setdefault("history", {})
         duration = float((meta or history.get(guid) or {}).get("duration") or 0)
@@ -508,7 +542,7 @@ class Plugin:
             progress[guid] = int(seconds)
             entry = history.pop(guid, {})  # re-insert so the newest is last
             if meta:
-                entry.update({k: meta[k] for k in HISTORY_FIELDS if k in meta})
+                entry.update(_history_fields(meta))
             if entry.get("url"):
                 entry.update(position=int(seconds), updated=int(time.time()))
                 history[guid] = entry

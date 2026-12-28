@@ -578,12 +578,12 @@ class SettingsFileTests(FreshSettingsDir):
         asyncio.run(main.Plugin().get_settings())
         self.assertEqual(os.stat(self.path()).st_mode & 0o777, 0o600)
 
-    def legacy(self, folder):
+    def legacy(self, folder, **more):
         old = os.path.join(os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR), folder)
         os.makedirs(old)
         path = os.path.join(old, "settings.json")
         with open(path, "w") as f:
-            json.dump({"musicUserToken": "old-copy"}, f)
+            json.dump({"musicUserToken": "old-copy", **more}, f)
         os.chmod(path, os.stat(path).st_mode | stat.S_IRGRP | stat.S_IROTH)  # as older versions saved it
         return path
 
@@ -598,6 +598,56 @@ class SettingsFileTests(FreshSettingsDir):
         asyncio.run(main.Plugin().set_setting("country", "gb"))
         asyncio.run(main.Plugin().get_settings())
         self.assertEqual(os.stat(old).st_mode & 0o777, 0o600)
+
+    def read(self, path):
+        with open(path) as f:
+            return json.load(f)
+
+    def test_signing_out_clears_the_sign_in_left_under_an_old_name(self):
+        old = self.legacy("decky-apple-music", subscriptions=[{"feedUrl": "https://feeds.example.com/a.xml"}])
+        p = main.Plugin()
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "old-copy")
+        self.assertEqual(self.read(old)["musicUserToken"], "old-copy")  # needed until it's saved here
+        self.assertTrue(asyncio.run(p.set_music_user_token("")))
+        self.assertEqual(self.read(old), {"musicUserToken": "", "subscriptions": [{"feedUrl": "https://feeds.example.com/a.xml"}]})
+        self.assertEqual(os.stat(old).st_mode & 0o777, 0o600)
+        self.assertEqual(asyncio.run(main.Plugin().get_music_user_token()), "")
+
+    def test_old_sign_in_is_cleared_on_load_once_imported(self):
+        old = self.legacy("decky-sidetrack")
+        asyncio.run(main.Plugin().set_setting("country", "gb"))  # imports, then saves under the new name
+        p = main.Plugin()
+        self.assertEqual(asyncio.run(p.get_music_user_token()), "old-copy")  # still signed in
+        self.assertEqual(self.read(old)["musicUserToken"], "")
+
+    def test_old_sign_in_is_kept_when_the_current_settings_are_unreadable(self):
+        old = self.legacy("decky-sidetrack")
+        with open(self.path(), "w") as f:
+            f.write("{broken")
+        asyncio.run(main.Plugin().get_settings())
+        self.assertEqual(self.read(old)["musicUserToken"], "old-copy")
+
+    def test_link_at_old_settings_is_left_alone(self):
+        target = os.path.join(decky.DECKY_USER_HOME, "victim.json")
+        with open(target, "w") as f:
+            json.dump({"musicUserToken": "not ours"}, f)
+        folder = os.path.join(os.path.dirname(decky.DECKY_PLUGIN_SETTINGS_DIR), "decky-sidetrack")
+        os.makedirs(folder)
+        os.symlink(target, os.path.join(folder, "settings.json"))
+        asyncio.run(main.Plugin().set_music_user_token(""))
+        self.assertEqual(self.read(target)["musicUserToken"], "not ours")
+
+    def test_huge_feed_text_is_not_saved(self):
+        p = main.Plugin()
+        huge = "x" * (5 * 1024 * 1024)
+        self.assertFalse(asyncio.run(p.save_progress(huge, 60)))
+        meta = {"title": huge, "show": "Show", "artwork": huge, "url": "https://media.example.com/a.mp3", "duration": 600}
+        self.assertTrue(asyncio.run(p.save_progress("ep", 60, meta)))
+        [entry] = asyncio.run(p.get_continue_listening())
+        self.assertEqual(entry["title"], "x" * main.MAX_FIELD_CHARS)
+        self.assertNotIn("artwork", entry)
+        self.assertEqual((entry["show"], entry["position"]), ("Show", 60))
+        self.assertLess(os.path.getsize(self.path()), 20_000)
 
     def test_link_at_temp_path_is_not_followed(self):
         target = os.path.join(decky.DECKY_USER_HOME, "victim.txt")
