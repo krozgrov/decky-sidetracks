@@ -35,7 +35,7 @@
     "playwright": "1.66.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "rollup": "^5.0.4",
+    "rollup": "^5.2.1",
     "typescript": "^7.1.2"
   },
   "dependencies": {
