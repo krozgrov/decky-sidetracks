@@ -72,15 +72,7 @@ const FAKE_DECK_MUSICKIT = `
     addEventListener: (n, f) => (on[n] = on[n] || []).push(f),
     async setQueue(o) {
       window.__mkQueues.push(o);
-      const ids = o.songs || [o.song || o.playlist || o.album];
-      // Like MusicKit: an id the catalog can't resolve fails the whole queue.
-      const missing = ids.filter((id) => window.__mkMissing.includes(id));
-      if (missing.length) {
-        const e = new Error("One or more items could not be resolved: " + missing.join(", "));
-        e.errorCode = "NOT_FOUND";
-        e.data = missing.map((id) => ({ id }));
-        throw e;
-      }
+      const ids = o.items ? o.items.map((s) => s.id) : [o.song || o.playlist || o.album];
       const items = ids.map((id) => ({ id }));
       this.queue = { position: o.startWith || 0, items, length: items.length };
       this._go();
@@ -97,8 +89,27 @@ const FAKE_DECK_MUSICKIT = `
         );
         return;
       }
+      const stall = window.__mkStall.indexOf(id);
+      if (stall >= 0) {
+        // Like Widevine running out of keys: MusicKit sits loading with no error.
+        window.__mkStall.splice(stall, 1);
+        this.playbackState = 1;
+        fire("playbackStateDidChange");
+        return;
+      }
       this.playbackState = 2;
       fire("playbackStateDidChange");
+    },
+    api: {
+      // Like MusicKit's: rejects on an HTTP error, and leaves data undefined when the body isn't JSON.
+      async music(path, query) {
+        window.__mkLookups.push({ path, ids: query.ids });
+        const failure = window.__mkLookupFailures.shift();
+        if (failure === "not json") return { data: undefined };
+        if (failure) throw Object.assign(new Error("HTTP " + failure), { errorCode: "NETWORK_ERROR", data: { status: failure } });
+        const ids = query.ids.split(",").filter((id) => !window.__mkMissing.includes(id));
+        return { data: { data: ids.map((id) => ({ id, type: "songs", attributes: { name: titles[id] } })) } };
+      },
     },
     async changeToMediaAtIndex(i) { this.queue.position = i; this._go(); },
     async skipToNextItem() {
@@ -107,9 +118,14 @@ const FAKE_DECK_MUSICKIT = `
     async skipToPreviousItem() {
       if (this.queue.position > 0) { this.queue.position--; this._go(); }
     },
-    play() {}, pause() {}, stop() {}, seekToTime() {},
+    play() {}, pause() {}, stop() {},
+    seekToTime(t) { window.__mkSeeks.push(t); },
   };
+  window.__mkStall = [];
+  window.__mkSeeks = [];
   window.__mkQueues = [];
+  window.__mkLookups = [];
+  window.__mkLookupFailures = [];
   window.__mkMissing = [];
   window.__mkRestricted = [];
   window.__mk = music;
@@ -118,7 +134,11 @@ const FAKE_DECK_MUSICKIT = `
     PlayerRepeatMode: { none: 0, one: 1, all: 2 },
     PlayerShuffleMode: { off: 0, songs: 1 },
     PlaybackStates: { none: 0, loading: 1, playing: 2, paused: 3, stopped: 4, ended: 5, waiting: 8 },
-    configure: async () => { window.__mkConfigured = true; return music; },
+    configure: async (o) => {
+      window.__mkConfigured = true;
+      window.__mkOptions = o;
+      return music;
+    },
   };
   document.dispatchEvent(new Event("musickitloaded"));
 })();
@@ -671,7 +691,7 @@ const scenarios = {
     if (!(await ctx.page.evaluate(() => window.__mk.autoplayEnabled))) throw new Error("autoplay not turned on");
     let queues = await ctx.page.evaluate(() => window.__mkQueues);
     const q = queues[queues.length - 1];
-    if (JSON.stringify(q.songs) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
+    if (JSON.stringify(q.items.map((s) => s.id)) !== JSON.stringify(["901", "902"]) || q.startWith !== 1) {
       throw new Error(`playlist not queued in MusicKit: ${JSON.stringify(q)}`);
     }
     await ctx.page.getByRole("button", { name: "Previous" }).click();
@@ -709,7 +729,7 @@ const scenarios = {
     await np.getByText("Exit Ramp").waitFor();
     queues = await ctx.page.evaluate(() => window.__mkQueues);
     const last = queues[queues.length - 1];
-    if (JSON.stringify(last.songs) !== JSON.stringify(["902"]) || last.startWith !== 0) {
+    if (JSON.stringify(last.items.map((s) => s.id)) !== JSON.stringify(["902"]) || last.startWith !== 0) {
       throw new Error(`missing song not dropped: ${JSON.stringify(last)}`);
     }
     await ctx.page.waitForFunction(() => window.__toasts.some((t) => /1 song isn't available/.test(t.body)));
@@ -728,6 +748,137 @@ const scenarios = {
     await ctx.page.waitForTimeout(300);
     if (await ctx.page.evaluate(() => window.__mk.autoplayEnabled)) throw new Error("autoplay not turned off in MusicKit");
     if (ctx.backend.settingsFile().autoplay !== false) throw new Error("autoplay setting not saved");
+    return ctx;
+  },
+
+  async "music library: a failed song lookup is retried, then explained"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    await tab(ctx.page, "Music");
+    await ctx.page.getByRole("button", { name: "Playlists" }).click();
+    await ctx.page.getByText("Road Trip").click();
+    const np = ctx.page.locator('section[data-panel="Now Playing"]');
+    const playAll = () => ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    const lookups = () => ctx.page.evaluate(() => window.__mkLookups.length);
+    const failWith = (list) => ctx.page.evaluate((l) => (window.__mkLookupFailures = l), list);
+    await ctx.page.clock.install();
+    // "Too many requests", then an answer that isn't JSON: both are tried again and the song plays.
+    await failWith([429, "not json"]);
+    await playAll();
+    await ctx.page.clock.runFor(1500);
+    await ctx.page.clock.runFor(3500);
+    await ctx.page.waitForFunction(() => window.__mk.playbackState === 2 && window.__mkQueues.length === 1);
+    if ((await lookups()) !== 3) throw new Error(`expected 3 lookups: ${await lookups()}`);
+    if (await np.getByText(/isn't responding/).count()) throw new Error("error shown after a retry worked");
+    // Something else started while waiting to try again: the old request must not take over.
+    await failWith([503]);
+    await playAll();
+    await ctx.page.waitForFunction(() => window.__mkLookups.length === 4);
+    await ctx.page.getByText("Exit Ramp").last().click();
+    await ctx.page.waitForFunction(() => window.__mkQueues.length === 2);
+    await ctx.page.clock.runFor(5000);
+    await np.getByText("Exit Ramp").waitFor();
+    if ((await ctx.page.evaluate(() => window.__mkQueues.length)) !== 2) throw new Error("replaced request still queued");
+    // Apple keeps failing: a readable reason without the web address, and Play starts it again.
+    await failWith([502, 502, 502]);
+    await playAll();
+    await ctx.page.clock.runFor(1500);
+    await ctx.page.clock.runFor(3500);
+    await np.getByText("Apple Music isn't responding right now. Press Play to try again.").waitFor();
+    if (/https?:/.test(await np.innerText())) throw new Error("web address shown to the user");
+    await np.getByRole("button").nth(1).click();
+    await ctx.page.waitForFunction(() => window.__mkQueues.length === 3);
+    await np.getByText("Highway Song").waitFor();
+    if (await np.getByText(/isn't responding/).count()) throw new Error("error left on screen after Play");
+    if (!/trying again: .*status 429/.test(ctx.backend.log)) throw new Error(`HTTP status not logged: ${ctx.backend.log}`);
+    // A refused sign-in isn't retried.
+    const before = await lookups();
+    await failWith([401]);
+    await playAll();
+    await np.getByText(/sign-in has expired/).waitFor();
+    if ((await lookups()) !== before + 1) throw new Error("expired sign-in retried");
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
+    return ctx;
+  },
+
+  async "music library: a song stuck loading is restarted, then skipped"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    await tab(ctx.page, "Music");
+    await ctx.page.getByRole("button", { name: "Playlists" }).click();
+    await ctx.page.getByText("Road Trip").click();
+    const np = ctx.page.locator('section[data-panel="Now Playing"]');
+    await ctx.page.clock.install();
+    // Stuck once, as if 3 minutes in: the song starts again from there.
+    await ctx.page.evaluate(() => {
+      window.__mkStall = ["901"];
+      window.__mk.currentPlaybackTime = 180;
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await np.getByText("Highway Song").waitFor();
+    await ctx.page.clock.runFor(16000);
+    await ctx.page.waitForFunction(() => window.__mk.playbackState === 2 && window.__mkSeeks.includes(180));
+    if (await ctx.page.evaluate(() => window.__mk.queue.position) !== 0) throw new Error("restart moved off the stuck song");
+    // Stuck again after the restart: skipped, with a message.
+    await ctx.page.evaluate(() => {
+      window.__mkStall = ["901", "901"];
+      window.__mk.currentPlaybackTime = 0;
+    });
+    await ctx.page.getByRole("button", { name: "▶ Play all" }).click();
+    await ctx.page.clock.runFor(16000);
+    await ctx.page.clock.runFor(16000);
+    await np.getByText("Exit Ramp").waitFor();
+    const toasts = await ctx.page.evaluate(() => window.__toasts.map((t) => t.body).join(" | "));
+    if (!/“Highway Song” stopped loading/.test(toasts)) throw new Error(`no skip message: ${toasts}`);
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
+    return ctx;
+  },
+
+  async "music library: MusicKit license warnings reach Diagnostics and the Decky log, without tokens"(browser) {
+    const ctx = await startPlugin(browser, {
+      settings: { musicDeveloperToken: FAKE_DEV_TOKEN, musicUserToken: "fake-music-user-token" },
+      musicKit: true,
+    });
+    await ctx.page.waitForFunction(() => window.__mkConfigured === true);
+    const level = await ctx.page.evaluate(() => window.__mkOptions.logLevel);
+    if (level !== 30) throw new Error(`MusicKit not asked for warnings: ${level}`);
+    // What MusicKit's player logs when Apple refuses a license renewal.
+    await ctx.page.evaluate((jwt) => {
+      const log = window.__mkOptions.logHandler;
+      log({ level: 2, namespace: "mk/player", message: "debug noise", args: [] });
+      const record = { level: 30, namespace: "mk/player", message: "Passing license response error to Hls.js", args: [{ statusCode: 403 }] };
+      log(record);
+      log(record);
+      log({
+        level: 40,
+        namespace: "mk/player",
+        message: "license request failed for https://play.itunes.apple.com/license?token=" + jwt,
+        args: [{ errorCode: "MEDIA_LICENSE", message: "Bearer " + jwt, headers: { Authorization: jwt } }],
+      });
+    }, FAKE_DEV_TOKEN);
+    await tab(ctx.page, "Settings");
+    await ctx.page.getByRole("button", { name: "Run diagnostics" }).click();
+    const panel = ctx.page.getByTestId("playback-log");
+    await panel.getByText(/\[player\] Passing license response error to Hls.js status 403/).waitFor();
+    await panel.getByText(/MEDIA_LICENSE/).waitFor();
+    const text = await panel.innerText();
+    if (/debug noise/.test(text)) throw new Error("debug messages kept");
+    if ((text.match(/status 403/g) || []).length !== 1) throw new Error(`repeat not folded: ${text}`);
+    await ctx.page.waitForTimeout(300);
+    const backendLog = ctx.backend.log;
+    if (!/MusicKit: \[player\] Passing license response error to Hls.js status 403/.test(backendLog)) {
+      throw new Error(`warning not in the Decky log: ${backendLog}`);
+    }
+    for (const where of [text, backendLog]) {
+      if (where.includes("fake-signature") || where.includes("eyJ")) throw new Error(`token leaked: ${where}`);
+    }
+    ctx.problems = ctx.problems.filter((p) => !/MusicKit|musickit|net::ERR_FAILED/.test(p));
     return ctx;
   },
 

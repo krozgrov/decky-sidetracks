@@ -148,6 +148,23 @@ answers DNS from a fixed table in `tests/ui/py_bridge.py`).
   - A source library must be a plain file (not a link) owned by this user or root that no other
     user can modify. Nothing stronger is possible: Linux Widevine libraries carry no signature the
     plugin could check, and Chrome's and Brave's user folders are writable by the Deck user anyway.
+  - Widevine can stop handing MusicKit keys partway through a long listening session (a known
+    MusicKit JS problem with Widevine license renewal; Safari's FairPlay doesn't have it). MusicKit
+    then sits loading with no error. `player.ts` restarts a song that has been loading for
+    `STALL_MS` at the point it stopped, and skips it if it stalls again.
+  - MusicKit renews each song's Widevine license itself: when Apple's license answer carries
+    `renew-after`, it opens a new key session at that time and sends a `renew` request. It has no
+    public call to renew early, and a failed renewal is only logged, at warning level. So
+    `musickit.ts` configures MusicKit with `logLevel: 30` and a `logHandler`, keeps the last 20
+    warnings and playback errors for Settings → Diagnostics, and sends them to the Decky log through
+    `log_playback`. Only the message, error code and HTTP status are kept, and JWTs, URL queries
+    and long base64 runs are replaced first: MusicKit's logged objects can carry both tokens.
+
+  - Given song ids, MusicKit's `setQueue` looks them up 16 at a time, all at once, ignores the HTTP
+    status and fails the whole queue with "Unable to read body as JSON for https://…" if one answer
+    is empty or HTML (429, 5xx, 401). So `playSongs` in `musickit.ts` looks songs up itself with
+    `instance.api.music`, 100 at a time, retries temporary failures and hands MusicKit the loaded
+    songs as `items`. The failed request's HTTP status goes to Diagnostics and the Decky log.
 
   30-second previews and podcasts are plain audio files and need neither an account nor DRM.
 
