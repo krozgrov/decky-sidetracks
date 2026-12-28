@@ -313,6 +313,12 @@ class PluginTests(FreshSettingsDir):
         self.assertTrue(asyncio.run(self.p.set_setting("autoplay", False)))
         self.assertFalse(self.p.settings["autoplay"])
 
+    def test_episode_order_is_remembered(self):
+        self.assertEqual(asyncio.run(self.p.get_settings())["oldestFirst"], [])
+        self.assertTrue(asyncio.run(self.p.set_setting("oldestFirst", ["https://x/feed"])))
+        reloaded = main.Plugin()
+        self.assertEqual(asyncio.run(reloaded.get_settings())["oldestFirst"], ["https://x/feed"])
+
 
 class RenameMigrationTests(unittest.TestCase):
     def _import_from(self, folder, url):

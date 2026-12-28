@@ -8,6 +8,8 @@ interface Props {
   subtitle?: string;
   right?: ReactNode;
   onClick: () => void;
+  /** The controller moved onto this row. */
+  onGamepadFocus?: () => void;
 }
 
 /**
@@ -16,7 +18,7 @@ interface Props {
  * Built on Steam's own QAM row (`Field`), which draws its focus highlight inside
  * the row. A bare DialogButton glows past its edges and overlaps its neighbours.
  */
-export function ListRow({ artwork, title, subtitle, right, onClick }: Props) {
+export function ListRow({ artwork, title, subtitle, right, onClick, onGamepadFocus }: Props) {
   // A tap can arrive as both a click and an activate event: act once.
   const last = useRef(0);
   const activate = () => {
@@ -31,6 +33,7 @@ export function ListRow({ artwork, title, subtitle, right, onClick }: Props) {
       highlightOnFocus
       onActivate={activate}
       onClick={activate}
+      onGamepadFocus={onGamepadFocus}
       padding="compact"
       bottomSeparator="none"
       verticalAlignment="center"

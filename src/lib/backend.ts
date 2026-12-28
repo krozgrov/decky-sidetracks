@@ -2,7 +2,8 @@ import { callable } from "@decky/api";
 import { fetchFeed } from "./apple";
 import { parseFeed } from "./feed";
 
-export { checkAppleReachable, searchPodcasts, searchSongs, setCountry, topPodcasts, topSongs } from "./apple";
+export type { ChartShow, Genre } from "./apple";
+export { checkAppleReachable, libraryGenres, lookupPodcast, podcastChart, searchPodcasts, searchSongs, setCountry, topPodcasts, topSongs } from "./apple";
 
 export interface Podcast {
   collectionId: number;
@@ -20,7 +21,6 @@ export interface Episode {
   mime: string;
   published: number;
   duration: number;
-  description: string;
   artwork: string;
   position: number;
 }
@@ -51,6 +51,8 @@ export interface Settings {
   playbackRate: number;
   /** Keep playing similar music after a song, album or playlist ends (full-length songs). */
   autoplay: boolean;
+  /** Feed addresses of the shows listed oldest episode first. */
+  oldestFirst: string[];
   musicDeveloperToken: string;
   widevineEnabled: boolean;
 }
@@ -85,11 +87,20 @@ export interface HistoryItem extends EpisodeMeta {
 export const saveProgress = callable<[guid: string, seconds: number, meta?: EpisodeMeta], boolean>("save_progress");
 export const getContinueListening = callable<[], HistoryItem[]>("get_continue_listening");
 
+/** Episode ids per backend call: thousands at once make a message big enough to strain its reader. */
+const PROGRESS_BATCH = 100;
+
 /** Fetch a feed via Decky, parse it here, and attach resume positions from the backend. */
-export async function loadFeed(feedUrl: string, limit = 60): Promise<Feed> {
-  const feed = parseFeed(await fetchFeed(feedUrl), limit);
-  const progress = await getProgress(feed.episodes.map((e) => e.guid));
-  for (const ep of feed.episodes) ep.position = progress[ep.guid] ?? 0;
+export async function loadFeed(feedUrl: string): Promise<Feed> {
+  const feed = parseFeed(await fetchFeed(feedUrl));
+  const batches: Episode[][] = [];
+  for (let i = 0; i < feed.episodes.length; i += PROGRESS_BATCH) batches.push(feed.episodes.slice(i, i + PROGRESS_BATCH));
+  await Promise.all(
+    batches.map(async (batch) => {
+      const progress = await getProgress(batch.map((e) => e.guid));
+      for (const ep of batch) ep.position = progress[ep.guid] ?? 0;
+    }),
+  );
   return feed;
 }
 

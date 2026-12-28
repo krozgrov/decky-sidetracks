@@ -22,6 +22,15 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.9.0 – Full podcast library and categories
+
+- Shows now list every episode in their feed, not only the latest 60. More episodes load as you
+  scroll, or select **Show more episodes**. Some publishers only keep recent episodes in their feed.
+- Choose **Newest first** or **Oldest first** for each show, so you can start a story from the
+  beginning. SideTracks remembers your choice.
+- The Podcasts tab has artwork rows for **Top Podcasts** and categories such as **Comedy** and
+  **Fiction**. Genres of the shows in your library come first. No sign-in needed.
+
 ### v0.8.4 – Playlist playback fix
 
 - Fixed playlists stopping at 0:00 with "Unable to read body as JSON for https://…". SideTracks now
@@ -31,22 +40,18 @@ If you find SideTracks useful, consider supporting development:
   **Settings → Diagnostics** and the Decky log show the error code Apple sent.
 - A song that appears twice in a playlist no longer makes playback start at the wrong song.
 
-### v0.8.3 – Buffering fix
-
-- Fixed songs getting stuck on buffering after a long listening session. If a full-length song
-  keeps loading, SideTracks starts it again where it stopped, and skips to the next song if it
-  gets stuck again.
-- When a song gets stuck, **Settings → Diagnostics** and the Decky log now show the reason Apple's
-  MusicKit gave, so the cause can be tracked down.
-
 Earlier releases are in the [changelog](CHANGELOG.md).
 
 ---
 
 # **Podcast Features**
 
-- Browse the top charts or search for any show
+- Browse **Top Podcasts** and categories such as **Comedy**, **True Crime** and **Fiction** in artwork rows.
+  Genres of the shows in your library come first. No sign-in needed.
+- Search for any show
 - Add shows to **Your Library**
+- Browse every episode in a show's feed, newest or oldest first. SideTracks remembers the order for
+  each show, so you can start a story from the beginning.
 - **Continue listening** picks up exactly where you stopped
 - Play at 0.5× to 3× speed
 

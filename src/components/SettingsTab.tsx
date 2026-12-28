@@ -30,6 +30,7 @@ const DEFAULTS: Settings = {
   volume: 0.8,
   playbackRate: 1,
   autoplay: true,
+  oldestFirst: [],
   musicDeveloperToken: "",
   widevineEnabled: false,
 };

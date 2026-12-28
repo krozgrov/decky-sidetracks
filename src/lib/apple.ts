@@ -91,6 +91,66 @@ export async function topPodcasts(limit = 25): Promise<Podcast[]> {
   return ids.map((id) => byId.get(id)).filter((r) => r?.feedUrl).map(toPodcast);
 }
 
+/** A show on a chart. Charts don't include feed addresses: see lookupPodcast. */
+export interface ChartShow {
+  id: string;
+  title: string;
+  artwork: string;
+}
+
+export interface Genre {
+  id: number;
+  name: string;
+}
+
+const CHART_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const charts = new Map<string, { at: number; shows: Promise<ChartShow[]> }>();
+
+/** Top shows in this country, overall or in one of Apple's podcast genres. Kept between menu opens. */
+export function podcastChart(genre?: number): Promise<ChartShow[]> {
+  const url = `https://itunes.apple.com/${country}/rss/toppodcasts/limit=25/${genre ? `genre=${genre}/` : ""}json`;
+  const cached = charts.get(url);
+  if (cached && Date.now() - cached.at < CHART_MAX_AGE_MS) return cached.shows;
+  const shows = getJson<{ feed?: { entry?: any } }>(url).then((d) =>
+    // Apple sends a lone entry without its list.
+    [d.feed?.entry ?? []].flat().map((e: any) => ({
+      id: String(e.id?.attributes?.["im:id"] ?? ""),
+      title: e["im:name"]?.label ?? "",
+      artwork: e["im:image"]?.at(-1)?.label ?? "",
+    })),
+  );
+  charts.set(url, { at: Date.now(), shows });
+  shows.catch(() => charts.delete(url)); // try again next time
+  return shows;
+}
+
+export async function lookupPodcast(id: string): Promise<Podcast> {
+  const q = new URLSearchParams({ id, entity: "podcast", country });
+  const data = await getJson<{ results?: any[] }>(`${ITUNES_LOOKUP}?${q}`);
+  const show = data.results?.find((r) => String(r.collectionId) === id && r.feedUrl);
+  if (!show) throw new Error("This show has no public feed, so SideTracks can't play it.");
+  return toPodcast(show);
+}
+
+const PODCASTS_GENRE = 26; // the parent of every podcast genre
+
+/** The main genre of each show, most common first. Asks Apple, as saved names depend on the country. */
+export async function libraryGenres(library: Podcast[]): Promise<Genre[]> {
+  const ids = library.map((p) => p.collectionId).filter(Boolean).slice(0, 50);
+  if (!ids.length) return [];
+  const q = new URLSearchParams({ id: ids.join(","), entity: "podcast", country });
+  const data = await getJson<{ results?: any[] }>(`${ITUNES_LOOKUP}?${q}`);
+  const counts = new Map<number, Genre & { shows: number }>();
+  for (const r of data.results ?? []) {
+    const id = Number((r.genreIds ?? []).find((g: string) => Number(g) !== PODCASTS_GENRE));
+    if (!id) continue;
+    const genre = counts.get(id) ?? { id, name: r.primaryGenreName || "", shows: 0 };
+    genre.shows++;
+    counts.set(id, genre);
+  }
+  return [...counts.values()].sort((a, b) => b.shows - a.shows).map(({ id, name }) => ({ id, name }));
+}
+
 /** A podcast feed: anyone can write one, so its address must lead to the public internet. */
 export async function fetchFeed(feedUrl: string): Promise<string> {
   const url = await checkDestination(feedUrl);
