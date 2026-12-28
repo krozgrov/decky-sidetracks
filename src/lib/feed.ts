@@ -31,7 +31,18 @@ export function parseDuration(raw: string): number {
   return parts.reduce((acc, p) => acc * 60 + p, 0);
 }
 
-export function parseFeed(xml: string, limit = 60): Feed {
+/**
+ * Episodes newest or oldest first. Goes by date when every episode has one; otherwise the feed's
+ * own order counts, which is newest first by convention.
+ */
+export function orderEpisodes(episodes: Episode[], oldestFirst: boolean): Episode[] {
+  const ordered = [...episodes];
+  if (ordered.every((e) => e.published)) ordered.sort((a, b) => b.published - a.published);
+  return oldestFirst ? ordered.reverse() : ordered;
+}
+
+/** Reads every episode in the feed. */
+export function parseFeed(xml: string): Feed {
   // Untrusted input: refuse DTDs (entity-expansion / external-entity tricks).
   // Real podcast feeds never declare one.
   if (/<!DOCTYPE/i.test(xml.slice(0, 4096)) || /<!ENTITY/i.test(xml)) {
@@ -58,11 +69,9 @@ export function parseFeed(xml: string, limit = 60): Feed {
       mime: enclosure?.getAttribute("type") || "audio/mpeg",
       published: isNaN(published) ? 0 : Math.floor(published / 1000),
       duration: parseDuration(text(itunes(item, "duration"))),
-      description: plainText(text(itunes(item, "summary")) || text(child(item, "description"))),
       artwork: itunes(item, "image")?.getAttribute("href") || channelArt,
       position: 0,
     });
-    if (episodes.length >= limit) break;
   }
 
   return {

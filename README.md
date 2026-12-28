@@ -45,8 +45,12 @@ Earlier releases are in the [changelog](CHANGELOG.md).
 
 # **Podcast Features**
 
-- Browse the top charts or search for any show
+- Browse **Top Podcasts** and categories such as **Comedy**, **True Crime** and **Fiction** in artwork rows.
+  Genres of the shows in your library come first. No sign-in needed.
+- Search for any show
 - Add shows to **Your Library**
+- Browse every episode in a show's feed, newest or oldest first. SideTracks remembers the order for
+  each show, so you can start a story from the beginning.
 - **Continue listening** picks up exactly where you stopped
 - Play at 0.5× to 3× speed
 

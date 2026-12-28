@@ -1,22 +1,27 @@
-import { ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
+import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FaCheck, FaPlus } from "react-icons/fa";
 import {
   Episode,
   Feed,
   getContinueListening,
+  getSettings,
   getSubscriptions,
   HistoryItem,
   loadFeed,
   Podcast,
   searchPodcasts,
+  setSetting,
   subscribe,
   topPodcasts,
   unsubscribe,
+  withTimeout,
 } from "../lib/backend";
+import { orderEpisodes } from "../lib/feed";
 import { formatTime, player } from "../lib/player";
 import { ListRow } from "./ListRow";
+import { CATEGORY_ROWS, PodcastCategories } from "./PodcastCategories";
 
 function fmtDate(ts: number) {
   return ts ? new Date(ts * 1000).toLocaleDateString() : "";
@@ -54,15 +59,45 @@ function resume(h: HistoryItem) {
 const timeLeft = (h: HistoryItem) =>
   h.duration ? `${formatTime(Math.max(0, h.duration - h.position))} left` : `stopped at ${formatTime(h.position)}`;
 
+/** Shows can have thousands of episodes: draw this many rows at a time to keep the menu quick. */
+const PAGE = 60;
+/** With a controller, the next rows are added when the focus gets this close to the end. */
+const NEAR_END = 10;
+
+const ORDERS = [
+  { data: "newest", label: "Newest first" },
+  { data: "oldest", label: "Oldest first" },
+];
+
 function EpisodeList({ podcast, onBack }: { podcast: Podcast; onBack: () => void }) {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [subscribed, setSubscribed] = useState(false);
+  const [oldestFirst, setOldestFirst] = useState<string[]>([]);
+  const [shown, setShown] = useState(PAGE);
 
   useEffect(() => {
-    loadFeed(podcast.feedUrl, 60).then(setFeed).catch((e) => setError(String(e)));
+    // The saved order comes first, so the list doesn't flip over after it appears.
+    Promise.all([loadFeed(podcast.feedUrl), getSettings().catch(() => null)])
+      .then(([f, s]) => {
+        setOldestFirst(s?.oldestFirst ?? []);
+        setFeed(f);
+      })
+      .catch((e) => setError(String(e)));
     getSubscriptions().then((subs) => setSubscribed(subs.some((s) => s.feedUrl === podcast.feedUrl)));
   }, [podcast.feedUrl]);
+
+  const oldest = oldestFirst.includes(podcast.feedUrl);
+  const episodes = useMemo(() => orderEpisodes(feed?.episodes ?? [], oldest), [feed, oldest]);
+  const showMore = () => setShown((n) => n + PAGE);
+
+  const setOrder = (order: string) => {
+    const others = oldestFirst.filter((u) => u !== podcast.feedUrl);
+    const next = order === "oldest" ? [...others, podcast.feedUrl] : others;
+    setOldestFirst(next);
+    setShown(PAGE);
+    setSetting("oldestFirst", next).catch(() => undefined);
+  };
 
   const toggleSub = async () => {
     if (subscribed) await unsubscribe(podcast.feedUrl);
@@ -85,8 +120,18 @@ function EpisodeList({ podcast, onBack }: { podcast: Podcast; onBack: () => void
       </PanelSectionRow>
       {error ? <PanelSectionRow><div style={{ color: "#ff6b6b" }}>{error}</div></PanelSectionRow> : null}
       {!feed && !error ? <PanelSectionRow><Spinner style={{ height: 32 }} /></PanelSectionRow> : null}
-      {feed?.episodes.map((ep) => (
-        <PanelSectionRow key={ep.guid}>
+      {feed && episodes.length > 1 ? (
+        <PanelSectionRow>
+          <DropdownItem
+            label="Episode order"
+            rgOptions={ORDERS}
+            selectedOption={oldest ? "oldest" : "newest"}
+            onChange={(o) => setOrder(o.data)}
+          />
+        </PanelSectionRow>
+      ) : null}
+      {feed && episodes.slice(0, shown).map((ep, i) => (
+        <PanelSectionRow key={`${i}-${ep.guid}`}>
           <ListRow
             artwork={ep.artwork || podcast.artwork}
             title={ep.title}
@@ -98,9 +143,17 @@ function EpisodeList({ podcast, onBack }: { podcast: Podcast; onBack: () => void
               .filter(Boolean)
               .join(" · ")}
             onClick={() => playEpisode(podcast, feed, ep)}
+            onGamepadFocus={i >= shown - NEAR_END && shown < episodes.length ? showMore : undefined}
           />
         </PanelSectionRow>
       ))}
+      {shown < episodes.length ? (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={showMore}>
+            Show more episodes ({shown} of {episodes.length})
+          </ButtonItem>
+        </PanelSectionRow>
+      ) : null}
     </PanelSection>
   );
 }
@@ -108,14 +161,15 @@ function EpisodeList({ podcast, onBack }: { podcast: Podcast; onBack: () => void
 export function PodcastsTab() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Podcast[] | null>(null);
-  const [library, setLibrary] = useState<Podcast[]>([]);
-  const [heading, setHeading] = useState("Top Podcasts");
+  const [library, setLibrary] = useState<Podcast[] | null>(null);
+  const [categoryRows, setCategoryRows] = useState(CATEGORY_ROWS);
+  const [heading, setHeading] = useState("");
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Podcast | null>(null);
   const [recent, setRecent] = useState<HistoryItem[]>([]);
 
   useEffect(() => {
-    getSubscriptions().then(setLibrary).catch(() => undefined);
+    withTimeout(getSubscriptions()).then(setLibrary).catch(() => setLibrary((l) => l ?? []));
     getContinueListening().then(setRecent).catch(() => undefined);
   }, [open]);
 
@@ -146,8 +200,15 @@ export function PodcastsTab() {
         </PanelSection>
       ) : null}
 
+      <PodcastCategories
+        library={library}
+        rows={categoryRows}
+        onMore={() => setCategoryRows((n) => n + CATEGORY_ROWS)}
+        onOpen={setOpen}
+      />
+
       <PanelSection title="Your Library">
-        {library.length === 0 ? (
+        {!library?.length ? (
           <PanelSectionRow>
             <div style={{ fontSize: 12, opacity: 0.7 }}>Open a show and choose “Add to library” to keep it here.</div>
           </PanelSectionRow>
@@ -177,7 +238,7 @@ export function PodcastsTab() {
           </ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => run(() => topPodcasts(25), "Top Podcasts")}>
+          <ButtonItem layout="below" onClick={() => run(() => topPodcasts(25), "Top 25 podcasts")}>
             Browse top charts
           </ButtonItem>
         </PanelSectionRow>
