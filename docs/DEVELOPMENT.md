@@ -80,6 +80,7 @@ Quick Access Menu (React, @decky/ui)
 |---|---|
 | `main.py` | Backend: stores settings, podcast library and resume positions |
 | `src/lib/apple.ts` | Apple search, charts and feeds via Decky's `fetchNoCors` |
+| `src/lib/applePodcasts.ts` | Reads the shows followed in Apple Podcasts from Apple's web player |
 | `src/lib/feed.ts` | Parses podcast RSS feeds with the browser's XML parser |
 | `src/lib/player.ts` | Playback engine shared by podcasts, previews and MusicKit |
 | `src/lib/musickit.ts` | Loads and wraps MusicKit JS |

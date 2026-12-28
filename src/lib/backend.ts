@@ -3,7 +3,7 @@ import { fetchFeed } from "./apple";
 import { parseFeed } from "./feed";
 
 export type { ChartShow, Genre } from "./apple";
-export { checkAppleReachable, libraryGenres, lookupPodcast, podcastChart, searchPodcasts, searchSongs, setCountry, topPodcasts, topSongs } from "./apple";
+export { checkAppleReachable, libraryGenres, lookupPodcast, lookupPodcasts, podcastChart, searchPodcasts, searchSongs, setCountry, topPodcasts, topSongs } from "./apple";
 
 export interface Podcast {
   collectionId: number;

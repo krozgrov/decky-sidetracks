@@ -22,6 +22,15 @@ If you find SideTracks useful, consider supporting development:
 
 ## What's new
 
+### v0.10.0 – Import your Apple Podcasts shows
+
+- **Beta**: add the shows you follow in Apple Podcasts to **Your Library**. In the Podcasts tab, open
+  Apple Podcasts and sign in on Apple's own page, then select **Add the shows I follow**. Run it again
+  after you follow new shows. SideTracks reads only the names and IDs of your shows, never your
+  password or sign-in.
+- **Your Library** is now near the top of the Podcasts tab as an artwork row. Select **View all** for
+  the full list.
+
 ### v0.9.0 – Full podcast library and categories
 
 - Shows now list every episode in their feed, not only the latest 60. More episodes load as you
@@ -30,15 +39,6 @@ If you find SideTracks useful, consider supporting development:
   beginning. SideTracks remembers your choice.
 - The Podcasts tab has artwork rows for **Top Podcasts** and categories such as **Comedy** and
   **Fiction**. Genres of the shows in your library come first. No sign-in needed.
-
-### v0.8.4 – Playlist playback fix
-
-- Fixed playlists stopping at 0:00 with "Unable to read body as JSON for https://…". SideTracks now
-  looks up a playlist's songs in fewer requests and tries again when Apple Music doesn't answer
-  properly.
-- If Apple Music still isn't responding, the panel says so in plain words, and **Play** tries again.
-  **Settings → Diagnostics** and the Decky log show the error code Apple sent.
-- A song that appears twice in a playlist no longer makes playback start at the wrong song.
 
 Earlier releases are in the [changelog](CHANGELOG.md).
 
@@ -49,7 +49,8 @@ Earlier releases are in the [changelog](CHANGELOG.md).
 - Browse **Top Podcasts** and categories such as **Comedy**, **True Crime** and **Fiction** in artwork rows.
   Genres of the shows in your library come first. No sign-in needed.
 - Search for any show
-- Add shows to **Your Library**
+- Add shows to **Your Library**, near the top of the Podcasts tab, or import the ones you follow in
+  Apple Podcasts (beta)
 - Browse every episode in a show's feed, newest or oldest first. SideTracks remembers the order for
   each show, so you can start a story from the beginning.
 - **Continue listening** picks up exactly where you stopped

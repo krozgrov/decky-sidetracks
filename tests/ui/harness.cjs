@@ -192,6 +192,14 @@ function fixtureFor(url, headers = {}, sparse = false) {
     return json(u.searchParams.get("media") === "music" ? "song-search.json" : "podcast-search.json");
   }
   if (u.host === "itunes.apple.com" && u.pathname === "/lookup") {
+    // Shows followed in Apple Podcasts (9000 and up). 9002 has no public feed.
+    const followed = (u.searchParams.get("id") ?? "").split(",").filter((id) => /^90\d\d$/.test(id));
+    if (followed.length) {
+      const results = followed.map((id) => ({ collectionId: Number(id), collectionName: `Followed ${id - 9000}`, artistName: "Host",
+        artworkUrl600: "https://is1-ssl.mzstatic.com/test/600x600.jpg", genreIds: ["1487", "26"], primaryGenreName: "History",
+        ...(id === "9002" ? {} : { feedUrl: `https://feeds.example.com/${id}.xml` }) }));
+      return { status: 200, contentType: "application/json", body: JSON.stringify({ results: results.reverse() }) };
+    }
     return json(u.searchParams.get("entity") === "podcast" ? "lookup.json" : "song-lookup.json");
   }
   const chart = u.host === "itunes.apple.com" && u.pathname.match(/^\/(\w\w)\/rss\/toppodcasts\/limit=25\/(?:genre=(\d+)\/)?json$/);
@@ -549,7 +557,7 @@ const scenarios = {
       }
       throw new Error(`expected ${expected}, got ${order}`);
     };
-    await expectOrder("Top Podcasts", "Comedy", "True Crime", "Fiction", "News", "Your Library", "Find podcasts");
+    await expectOrder("Your Library", "Top Podcasts", "Comedy", "True Crime", "Fiction", "News", "Find podcasts");
 
     // A show without a feed says so; another opens and, once saved, brings its genre to the front.
     await panel("True Crime").getByText("Chart show us 1488").click();
@@ -559,19 +567,78 @@ const scenarios = {
     await page.getByRole("button", { name: /Add to library/ }).click();
     await page.getByRole("button", { name: "In library" }).waitFor();
     await page.getByRole("button", { name: "← Back" }).click();
-    await expectOrder("Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "Your Library", "Find podcasts");
+    await expectOrder("Your Library", "Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "Find podcasts");
+
+    // Saved shows come first as artwork; View all lists them with their hosts, and Back returns there.
+    await panel("Your Library").getByRole("button", { name: "View all" }).click();
+    await panel("Your Library").getByText("Test Host").waitFor();
+    await panel("Your Library").getByText("Hardcore Test History").click();
+    await page.getByText("Episode 2: The Sequel").waitFor();
+    await page.getByRole("button", { name: "← Back" }).click();
+    await panel("Your Library").getByText("Test Host").waitFor();
+    await page.getByRole("button", { name: "← Back" }).click();
+    await panel("Top Podcasts").waitFor();
 
     // More adds rows; going back to the menu reuses the charts already loaded.
     const top = ctx.hits.proxy.filter((u) => u.endsWith("/us/rss/toppodcasts/limit=25/json")).length;
     if (top !== 1) throw new Error(`Top Podcasts was fetched ${top} times`);
     await page.getByRole("button", { name: "More categories" }).click();
-    await expectOrder("Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "News", "Society & Culture", "Your Library", "Find podcasts");
+    await expectOrder("Your Library", "Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "News", "Society & Culture", "Find podcasts");
 
     // Charts follow the store country.
     await tab(page, "Settings");
     await page.getByLabel("Store country").selectOption("gb");
     await tab(page, "Podcasts");
     await panel("Top Podcasts").getByText("Chart show gb all").waitFor();
+    return ctx;
+  },
+
+  async "podcast: shows followed in Apple Podcasts are added from Apple's own page"(browser) {
+    const had = { collectionId: 9001, title: "Followed 1", artist: "Host", artwork: "", feedUrl: "https://feeds.example.com/9001.xml" };
+    const ctx = await startPlugin(browser, { settings: { subscriptions: [had] } });
+    const { page } = ctx;
+    // A stand-in for Apple's web player with the parts the reader relies on: a Shows link only when
+    // signed in, and a list that grows by 30 when scrolled to its end.
+    const apple = await browser.newPage();
+    await apple.route("**/*", (r) => r.fulfill({ contentType: "text/html", body: `<title>Apple Podcasts</title><nav></nav>
+      <main style="height:300px;overflow:auto;padding-bottom:200px"></main><script>
+      window.signIn = () => (document.querySelector("nav").innerHTML = '<a data-testid="shows" href="/us/library/shows">Shows</a>');
+      let n = 0; const main = document.querySelector("main");
+      const more = () => { for (let i = 0; i < 30 && n < 75; i++, n++) main.insertAdjacentHTML("beforeend",
+        '<p style="height:40px"><a aria-label="Followed ' + n + '" href="/us/podcast/x/id' + (9000 + n) + '">x</a></p>'); };
+      document.querySelector("nav").addEventListener("click", (e) => { e.preventDefault(); history.pushState({}, "", "/us/library/shows"); document.title = "Shows"; more(); });
+      main.addEventListener("scroll", () => { if (main.scrollTop + main.clientHeight > main.scrollHeight - 5) setTimeout(more, 100); });
+      </script>` }));
+    let pages = [{ title: "SharedJSContext", url: "https://steamloopback.host/index.html" }];
+    await page.route("http://127.0.0.1:1337/fetch?*localhost%3A8080*", (r) => r.fulfill({ json: pages }));
+    await page.exposeFunction("__execInTab", async (title, code) => {
+      if (title !== (await apple.title())) return { success: false, result: "Tab not found" };
+      return { success: true, result: await apple.evaluate(code) };
+    });
+    const status = (text) => page.getByTestId("apple-podcasts-status").filter({ hasText: text }).waitFor({ timeout: 20000 });
+    const count = () => page.getByRole("button", { name: "2. Add the shows I follow" }).click();
+
+    await count();
+    await status("isn't open");
+    await page.getByRole("button", { name: "1. Open Apple Podcasts and sign in" }).click();
+    await apple.goto(await page.evaluate(() => window.__opened));
+    const list = async () => (pages = [{ title: "Elsewhere", url: "https://example.com/?u=https://podcasts.apple.com" }, { title: await apple.title(), url: apple.url() }]);
+    await list();
+    await count();
+    await status("aren't signed in");
+    await apple.evaluate(() => window.signIn());
+    const following = setInterval(() => list().catch(() => {}), 50); // Steam's list follows the title
+    await count();
+    await status("Found 75 shows, added 73. 1 show can't be added");
+    const titles = () => ctx.backend.settingsFile().subscriptions.map((s) => s.title);
+    const expected = ["Followed 0", ...Array.from({ length: 72 }, (_, i) => `Followed ${i + 3}`), "Followed 1"];
+    if (titles().join() !== expected.join()) throw new Error(`library: ${titles()}`);
+    await page.locator('section[data-panel="Your Library"]').getByText("Followed 74").waitFor();
+    await count(); // again: nothing twice
+    await status("Found 75 shows, added 0.");
+    if (titles().length !== 74) throw new Error(`library has ${titles().length} shows`);
+    clearInterval(following);
+    await apple.close();
     return ctx;
   },
 

@@ -38,6 +38,7 @@ const DFL = {
       h("input", { type: "checkbox", "aria-label": label, checked: !!checked, disabled,
         onChange: (e) => onChange?.(e.target.checked) }),
       label, description ? h("small", null, description) : null),
+  Navigation: { CloseSideMenus() {}, NavigateToExternalWeb: (url) => { window.__opened = url; } },
   staticClasses: { Title: "title" },
   PanelSection: ({ title, children }) =>
     h("section", { "data-panel": title ?? "" }, title ? h("h2", null, title) : null, children),
@@ -98,6 +99,7 @@ window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIIn
       },
       removeEventListener: (e, l) => listeners.set(e, (listeners.get(e) ?? []).filter((x) => x !== l)),
       toaster: { toast: (t) => window.__toasts.push(t) },
+      executeInTab: (title, _async, code) => window.__execInTab(title, code),
       getExternalResourceURL: proxy,
       fetchNoCors: (url, init) => fetch(proxy(url), { ...init, credentials: "include" }),
       useQuickAccessVisible: () => true,

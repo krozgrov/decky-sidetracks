@@ -3,6 +3,15 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.10.0 – Import your Apple Podcasts shows
+
+- **Beta**: add the shows you follow in Apple Podcasts to **Your Library**. In the Podcasts tab, open
+  Apple Podcasts and sign in on Apple's own page, then select **Add the shows I follow**. Run it again
+  after you follow new shows. SideTracks reads only the names and IDs of your shows, never your
+  password or sign-in.
+- **Your Library** is now near the top of the Podcasts tab as an artwork row. Select **View all** for
+  the full list.
+
 ## v0.9.0 – Full podcast library and categories
 
 - Shows now list every episode in their feed, not only the latest 60. More episodes load as you

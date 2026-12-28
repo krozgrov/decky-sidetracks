@@ -202,6 +202,20 @@ A bare `DialogButton` used as a full-width row draws its focus glow past its edg
 the rows around it. Rows are built on `Field` (`focusable`, `highlightOnFocus`, `onActivate`),
 Steam's own QAM row, which highlights inside its bounds (`src/components/ListRow.tsx`).
 
+## 7c. Shows followed in Apple Podcasts
+
+The Apple Music API has no podcast endpoints (`Unknown library resource type 'podcasts'`), and the
+service Apple's web player uses (`amp-api.podcasts.apple.com`) answers 401 to SideTracks' developer
+token (checked December 2026). So `src/lib/applePodcasts.ts` reads the list from Apple's own page:
+
+- The user signs in at `podcasts.apple.com` in Steam's browser. `fetchNoCors` reads the browser's page
+  list at `http://localhost:8080/json` (as Decky does) to find that page's title, and Decky's
+  `executeInTab` runs a short script in it. Page addresses can hold sign-in codes: never log or keep them.
+- The script returns show names and ids only. It must not read cookies, storage or tokens.
+- `/library/shows` can't be opened by address; the page's own **Shows** link has to be clicked, and it
+  exists only when signed in. More shows load when the scrolling panel reaches its very end.
+- Apple can change this page at any time. The import only adds shows, so a failure loses nothing.
+
 ## 8. Packaging and distribution
 
 Zip layout (from the template README):
@@ -229,7 +243,7 @@ license to be kept at the bottom of `LICENSE` when a plugin is derived from it.
   and messaging code. Apple's services are answered from `tests/ui/fixtures`.
   Scenarios: every tab renders, settings and diagnostics, a preview plays, the proxy
   fallback, previews playing as a queue, the podcast flow with library, resume and
-  Continue listening, a long show's full episode list in both orders, podcast categories, the signed-in Apple Music library (and an expired sign-in), phone sign-in (a second browser
+  Continue listening, a long show's full episode list in both orders, podcast categories, importing shows from a stand-in for Apple's page, the signed-in Apple Music library (and an expired sign-in), phone sign-in (a second browser
   plays the phone, with Apple's MusicKit faked) and a forged code, and a dead backend.
 
 What only a device can confirm: Steam's real CSP and media policy, controller focus and
