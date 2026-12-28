@@ -174,6 +174,15 @@ function fixtureFor(url, headers = {}, sparse = false) {
   if (u.host === "itunes.apple.com" && u.pathname === "/lookup") {
     return json(u.searchParams.get("entity") === "podcast" ? "lookup.json" : "song-lookup.json");
   }
+  const chart = u.host === "itunes.apple.com" && u.pathname.match(/^\/(\w\w)\/rss\/toppodcasts\/limit=25\/(?:genre=(\d+)\/)?json$/);
+  if (chart) {
+    const entry = {
+      "im:name": { label: `Chart show ${chart[1]} ${chart[2] ?? "all"}` },
+      "im:image": [{ label: "https://is1-ssl.mzstatic.com/test/170x170bb.png" }],
+      id: { attributes: { "im:id": chart[2] === "1488" ? "9999" : "1001" } }, // 9999: Apple has no feed for it
+    };
+    return { status: 200, contentType: "application/json", body: JSON.stringify({ feed: { entry: chart[2] ? entry : [entry] } }) };
+  }
   if (u.host === "rss.marketingtools.apple.com") {
     return json(u.pathname.includes("/music/most-played/") ? "top-songs.json" : "top-chart.json");
   }
@@ -456,6 +465,93 @@ const scenarios = {
       const [m, sec] = el.textContent.split(" / ")[0].split(":").map(Number);
       return m * 60 + sec >= min;
     }, before, { timeout: 10000 });
+    return ctx;
+  },
+
+  async "podcast: every episode of a long show, oldest first, and the order is remembered"(browser) {
+    const items = Array.from({ length: 1500 }, (_, i) => {
+      const n = 1500 - i; // feeds list the newest first
+      const date = new Date(Date.UTC(2020, 0, n)).toUTCString();
+      return `<item><title>Chapter ${n}.</title><guid>https://feeds.example.com/long-show/episodes/chapter-${n}</guid><pubDate>${date}</pubDate>
+        <enclosure url="https://media.example.com/ch-${n}.mp3" type="audio/mpeg" length="1"/></item>`;
+    });
+    const feedXml = `<?xml version="1.0"?><rss><channel><title>Long Show</title>${items.join("")}</channel></rss>`;
+    const ctx = await startPlugin(browser, { feedXml });
+    const { page } = ctx;
+    const rows = page.getByText(/^Chapter \d+\.$/);
+    const expectRows = async (count, first, last) => {
+      await page.waitForFunction((n) => (document.body.innerText.match(/Chapter \d+\./g) ?? []).length === n, count, { timeout: 5000 });
+      const titles = await rows.allTextContents();
+      if (titles[0] !== `Chapter ${first}.` || titles.at(-1) !== `Chapter ${last}.`) {
+        throw new Error(`expected chapters ${first} to ${last}, got ${titles[0]} to ${titles.at(-1)}`);
+      }
+    };
+    const openShow = async () => {
+      await page.getByRole("button", { name: "Browse top charts" }).click();
+      await page.getByText("Hardcore Test History").first().click();
+    };
+
+    await openShow();
+    await expectRows(60, 1500, 1441);
+    await page.getByRole("button", { name: "Show more episodes (60 of 1500)" }).click(); // touch
+    await expectRows(120, 1500, 1381);
+    await page.getByRole("button", { name: /Chapter 1382\./ }).focus(); // controller nears the end
+    await expectRows(180, 1500, 1321);
+
+    await page.getByLabel("Episode order").selectOption("oldest");
+    await expectRows(60, 1, 60);
+    await page.getByRole("button", { name: "← Back" }).click();
+    await openShow();
+    await expectRows(60, 1, 60);
+    const saved = ctx.backend.settingsFile().oldestFirst;
+    if (JSON.stringify(saved) !== '["https://feeds.example.com/history.xml"]') throw new Error(`order not saved: ${saved}`);
+    await page.getByLabel("Episode order").selectOption("newest");
+    await expectRows(60, 1500, 1441);
+    // All the way to the first chapter, where the button goes away.
+    const more = page.getByRole("button", { name: /Show more episodes/ });
+    while (await more.count()) await more.click();
+    await expectRows(1500, 1500, 1);
+    return ctx;
+  },
+
+  async "podcast home: Top Podcasts, then the library's genres before other categories"(browser) {
+    const ctx = await startPlugin(browser);
+    const { page } = ctx;
+    const panel = (name) => page.locator(`section[data-panel="${name}"]`);
+    const known = ["Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "News", "Society & Culture", "Your Library", "Find podcasts"];
+    const expectOrder = async (...expected) => {
+      const read = () => page.locator("section[data-panel]").evaluateAll((n) => n.map((x) => x.dataset.panel));
+      let order;
+      for (let i = 0; i < 50; i++) {
+        order = (await read()).filter((p) => known.includes(p)).join();
+        if (order === expected.join()) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`expected ${expected}, got ${order}`);
+    };
+    await expectOrder("Top Podcasts", "Comedy", "True Crime", "Fiction", "News", "Your Library", "Find podcasts");
+
+    // A show without a feed says so; another opens and, once saved, brings its genre to the front.
+    await panel("True Crime").getByText("Chart show us 1488").click();
+    await page.waitForFunction(() => window.__toasts.some((t) => /no public feed/.test(t.body)));
+    await panel("Fiction").getByText("Chart show us 1483").click();
+    await page.getByText("Episode 2: The Sequel").waitFor();
+    await page.getByRole("button", { name: /Add to library/ }).click();
+    await page.getByRole("button", { name: "In library" }).waitFor();
+    await page.getByRole("button", { name: "← Back" }).click();
+    await expectOrder("Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "Your Library", "Find podcasts");
+
+    // More adds rows; going back to the menu reuses the charts already loaded.
+    const top = ctx.hits.proxy.filter((u) => u.endsWith("/us/rss/toppodcasts/limit=25/json")).length;
+    if (top !== 1) throw new Error(`Top Podcasts was fetched ${top} times`);
+    await page.getByRole("button", { name: "More categories" }).click();
+    await expectOrder("Top Podcasts", "History", "Comedy", "True Crime", "Fiction", "News", "Society & Culture", "Your Library", "Find podcasts");
+
+    // Charts follow the store country.
+    await tab(page, "Settings");
+    await page.getByLabel("Store country").selectOption("gb");
+    await tab(page, "Podcasts");
+    await panel("Top Podcasts").getByText("Chart show gb all").waitFor();
     return ctx;
   },
 

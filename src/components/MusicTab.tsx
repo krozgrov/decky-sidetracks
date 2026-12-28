@@ -1,5 +1,4 @@
-import { Artwork, TwoLine } from "./Artwork";
-import { DialogButton, Focusable, ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow, Spinner, TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { getMusicUserToken, getSettings, searchSongs, Song, topSongs, withTimeout } from "../lib/backend";
@@ -7,6 +6,7 @@ import * as lib from "../lib/library";
 import * as mk from "../lib/musickit";
 import { developerToken } from "../lib/token";
 import { player, Track } from "../lib/player";
+import { ArtworkRow } from "./ArtworkRow";
 import { ListRow } from "./ListRow";
 
 type Row = { key: string; title: string; subtitle: string; artwork: string; play: () => void };
@@ -188,37 +188,23 @@ export function MusicTab({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   const artworkRow = ({ title, items }: lib.MusicShelf, index: number) => {
     if (!tokens || !items.length) return null;
-    const size = index === 0 ? 108 : 84;
     const songs = items.filter((item) => item.kind === "song");
+    const tiles = items.map((item) => ({
+      title: item.title,
+      artwork: item.artwork,
+      onClick: () => {
+        if (item.kind === "song") playLibrarySongs(songs, songs.indexOf(item));
+        else setStack([{
+          key: `catalog:${item.storefront}:${item.kind}:${item.id}`,
+          title: item.title,
+          load: () => lib.contents(item, tokens),
+        }]);
+      },
+    }));
     return (
-      <PanelSection title={title} key={index}>
-        <PanelSectionRow>
-          <div onFocus={(event) => event.target.scrollIntoView({ block: "nearest", inline: "nearest" })}>
-            <Focusable flow-children="horizontal"
-              style={{ display: "flex", gap: 8, overflowX: "auto", padding: "8px 4px" }}>
-              {items.map((item, i) => (
-                <DialogButton
-                  key={`${item.id}:${i}`}
-                  aria-label={item.title}
-                  style={{ flex: "0 0 auto", minWidth: 0, width: size + 8, height: "auto", padding: 4, lineHeight: 1.3 }}
-                  onClick={() => {
-                    if (item.kind === "song") playLibrarySongs(songs, songs.indexOf(item));
-                    else setStack([{
-                      key: `catalog:${item.storefront}:${item.kind}:${item.id}`,
-                      title: item.title,
-                      load: () => lib.contents(item, tokens),
-                    }]);
-                  }}
-                >
-                  <Artwork src={item.artwork} size={size} style={{ marginBottom: 5 }} />
-                  <TwoLine title={item.title} />
-                </DialogButton>
-              ))}
-            </Focusable>
-          </div>
-        </PanelSectionRow>
+      <ArtworkRow title={title} tiles={tiles} large={index === 0} key={index}>
         {index === -1 && shelf("recent", title, lib.recentlyPlayed, "View all")}
-      </PanelSection>
+      </ArtworkRow>
     );
   };
 

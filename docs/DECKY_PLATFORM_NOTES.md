@@ -212,7 +212,7 @@ license to be kept at the bottom of `LICENSE` when a plugin is derived from it.
   and messaging code. Apple's services are answered from `tests/ui/fixtures`.
   Scenarios: every tab renders, settings and diagnostics, a preview plays, the proxy
   fallback, previews playing as a queue, the podcast flow with library, resume and
-  Continue listening, the signed-in Apple Music library (and an expired sign-in), phone sign-in (a second browser
+  Continue listening, a long show's full episode list in both orders, podcast categories, the signed-in Apple Music library (and an expired sign-in), phone sign-in (a second browser
   plays the phone, with Apple's MusicKit faked) and a forged code, and a dead backend.
 
 What only a device can confirm: Steam's real CSP and media policy, controller focus and
