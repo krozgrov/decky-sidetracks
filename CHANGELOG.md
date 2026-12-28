@@ -3,6 +3,15 @@
 What changed in each SideTracks release, newest first. Downloads are on the
 [Releases page](https://github.com/krozgrov/decky-sidetracks/releases).
 
+## v0.9.0 – Full podcast library and categories
+
+- Shows now list every episode in their feed, not only the latest 60. More episodes load as you
+  scroll, or select **Show more episodes**. Some publishers only keep recent episodes in their feed.
+- Choose **Newest first** or **Oldest first** for each show, so you can start a story from the
+  beginning. SideTracks remembers your choice.
+- The Podcasts tab has artwork rows for **Top Podcasts** and categories such as **Comedy** and
+  **Fiction**. Genres of the shows in your library come first. No sign-in needed.
+
 ## v0.8.4 – Playlist playback fix
 
 - Fixed playlists stopping at 0:00 with "Unable to read body as JSON for https://…". SideTracks now
